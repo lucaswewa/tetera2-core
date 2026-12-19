@@ -6,7 +6,7 @@ It publishes the server, `tetera2-server.exe`, which tetera2's desktop app start
 
 ## The crates
 
-Layered: each depends only on those below it, and the server is the only binary. Only the server exists so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
+Layered: each depends only on those below it, and the server is the only binary. The server and the Things exist so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
 
 | Crate | Holds | From |
 |---|---|---|
@@ -48,12 +48,13 @@ Windows 11 on x86_64 only (CLAUDE.md).
 
 | | |
 |---|---|
-| `cargo run -p tetera2-server -- --managed` | the server as the desktop app's sidecar (tetera2's [ADR-0004](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0004-the-desktop-shell-and-the-core-sidecar.md)): on 127.0.0.1, on a port of its choosing, with a JSON ready line on stdout and a fresh token in `%LOCALAPPDATA%\tetera2\tokens\`. Closing its stdin (Ctrl+Z, then Enter) stops it |
-| `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C |
+| `cargo run -p tetera2-server -- --managed` | the server as the desktop app's sidecar (tetera2's [ADR-0004](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0004-the-desktop-shell-and-the-core-sidecar.md)): on 127.0.0.1, on a port of its choosing, with a JSON ready line on stdout and a fresh token in `%LOCALAPPDATA%\tetera2\tokens\`, which every interaction needs as a bearer token. Closing its stdin (Ctrl+Z, then Enter) stops it |
+| `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C. It asks for no token yet |
+| `--web-root <folder>`, with either | that folder's files at `/`, such as tetera2's browser build (`web\dist\browser`), for what the Things don't answer |
 | `cargo xtask gate` | every check, on the working tree: the lockfile, formatting, clippy, the tests, cargo-deny. Run it before each commit |
 | `cargo xtask ci` | CI, on this machine (tetera2's [ADR-0006](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0006-local-ci-and-releases.md)): every check, on a fresh clone of the last commit. Its summary, in `target/ci/runs/`, goes in the pull request |
 | `cargo xtask release v0.1.0` | a release, on this machine: `ci`'s checks on a fresh clone of the tag, then the server in release mode, its zip and `SHA256SUMS`, into `dist/v0.1.0/`, for the owner to publish |
 
 ## Status
 
-Milestone 1, a core that starts. The server runs managed, as the desktop app's sidecar, or on an address of its own (C1.1), with no Things yet. The `system` Thing, the token required, CORS and the web root come next, in C1.2.
+Milestone 1, a core that starts. The server runs managed, as the desktop app's sidecar, or on an address of its own (C1.1). It serves the `system` Thing, whose `api_version` tetera2's UI checks; managed, it requires the token; and it serves a web root (C1.2a). CORS for the desktop page's origin only, and refusing an unexpected `Host`, wait for teta-wot v0.3.0 (C1.2b).

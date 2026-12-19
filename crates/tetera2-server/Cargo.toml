@@ -12,6 +12,7 @@ clap.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
 teta-wot.workspace = true
+tetera2-things.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

@@ -9,6 +9,12 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// How long the shell waits for the ready line, and the tests for any first line.
+pub const READY_WITHIN: Duration = Duration::from_secs(30);
+
+/// How long the shell waits after closing stdin before it kills the server.
+pub const STOPPED_WITHIN: Duration = Duration::from_secs(5);
+
 /// A folder of the test's own, removed when this is dropped.
 pub struct Folder(pub PathBuf);
 
@@ -103,18 +109,130 @@ impl Drop for Server {
     }
 }
 
-/// `GET path` on `127.0.0.1:port`, over HTTP/1.1: the response's status line.
-pub fn get(port: u16, path: &str) -> String {
+/// The ready line's fields, checked as tetera2's shell checks them.
+pub struct Ready {
+    pub port: u16,
+    pub token: PathBuf,
+}
+
+impl Server {
+    /// Reads and checks the ready line of a managed server, whose `%LOCALAPPDATA%` is `local`.
+    pub fn ready(&self, local: &Path) -> Ready {
+        let line = self.line(READY_WITHIN);
+        let ready: serde_json::Value =
+            serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"));
+        assert_eq!(ready["ready"], true, "{line}");
+        assert_eq!(ready["version"], env!("CARGO_PKG_VERSION"), "{line}");
+        assert_eq!(ready["pid"], self.child.id(), "{line}");
+        let port = ready["port"].as_u64().expect("a port") as u16;
+        assert_ne!(port, 0, "{line}");
+        let token = PathBuf::from(ready["token"].as_str().expect("a token's path"));
+        assert!(token.is_absolute(), "{line}");
+        assert_eq!(
+            token.parent(),
+            Some(local.join("tetera2").join("tokens").as_path()),
+            "{line}"
+        );
+        Ready { port, token }
+    }
+
+    /// Reads the line of a server started with `--listen 127.0.0.1:0`: its port.
+    pub fn listening(&self) -> u16 {
+        let line = self.line(READY_WITHIN);
+        let prefix = format!(
+            "tetera2-server {} serving on http://127.0.0.1:",
+            env!("CARGO_PKG_VERSION")
+        );
+        line.strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix('/'))
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_else(|| panic!("{line}"))
+    }
+}
+
+/// The token in `path`: 32 bytes of hex.
+pub fn token(path: &Path) -> String {
+    let token = std::fs::read_to_string(path).expect("the token is readable");
+    assert_eq!(token.len(), 64, "{token}");
+    assert!(token.chars().all(|c| c.is_ascii_hexdigit()), "{token}");
+    token
+}
+
+/// An HTTP response.
+#[derive(Debug)]
+pub struct Answer {
+    /// Its status line, such as `HTTP/1.1 200 OK`.
+    pub status: String,
+    /// Its headers, names in lower case.
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+impl Answer {
+    /// The value of the header `name`, in lower case, if there is one.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// `method path` on `127.0.0.1:port` over HTTP/1.1, with `headers`.
+pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)]) -> Answer {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    write!(
-        stream,
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    )
-    .unwrap();
+    let mut head =
+        format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if method == "POST" {
+        head.push_str("Content-Length: 0\r\n");
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
-    response.lines().next().unwrap_or_default().to_owned()
+    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    let mut lines = head.lines();
+    let status = lines.next().unwrap_or_default().to_owned();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim().to_owned()))
+        .collect();
+    let chunked = headers
+        .iter()
+        .any(|(n, v)| n == "transfer-encoding" && v.eq_ignore_ascii_case("chunked"));
+    let body = if chunked {
+        dechunked(body)
+    } else {
+        body.to_owned()
+    };
+    Answer {
+        status,
+        headers,
+        body,
+    }
+}
+
+/// A chunked body's chunks, joined.
+fn dechunked(mut body: &str) -> String {
+    let mut joined = String::new();
+    while let Some((size, rest)) = body.split_once("\r\n") {
+        let size = usize::from_str_radix(size.trim(), 16).expect("a chunk's size");
+        if size == 0 {
+            break;
+        }
+        joined.push_str(&rest[..size]);
+        body = &rest[size + 2..];
+    }
+    joined
+}
+
+/// `GET path` on `127.0.0.1:port`, over HTTP/1.1: the response's status line.
+pub fn get(port: u16, path: &str) -> String {
+    request(port, "GET", path, &[]).status
 }

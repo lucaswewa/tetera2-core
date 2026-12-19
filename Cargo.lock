@@ -1225,9 +1225,18 @@ dependencies = [
  "getrandom 0.3.4",
  "serde_json",
  "teta-wot",
+ "tetera2-things",
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "tetera2-things"
+version = "0.0.0"
+dependencies = [
+ "teta-wot",
+ "tokio",
 ]
 
 [[package]]

@@ -3,7 +3,11 @@
 //!
 //! - **managed** (`--managed`), as tetera2's desktop app's sidecar, by the contract of tetera2's
 //!   ADR-0004 ([`managed`]);
-//! - **on the network** (`--listen <address>`), until Ctrl-C.
+//! - **on the network** (`--listen <address>`), until Ctrl-C. It asks for no token yet: tetera2's
+//!   sessions will (C8.1).
+//!
+//! Either way it serves the `system` Thing, from `tetera2-things`, and with `--web-root <folder>`, that
+//! folder at `/` ([`web_root`]).
 //!
 //! Its logs go to stderr, so that stdout carries nothing but what it's told to print: the ready
 //! line when managed.
@@ -13,14 +17,16 @@
 //! | 0 | It stopped as it was asked to |
 //! | 75 | It stopped to be started again ([`serve::RESTART`]) |
 //! | 2 | The command line is wrong |
-//! | 1 | Anything else: a port in use, a token it can't write |
+//! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder |
 
 mod managed;
 mod serve;
 mod token;
+mod web_root;
 
 use std::io::IsTerminal;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser};
@@ -30,7 +36,8 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
-use serve::{Restart, Stopped};
+use serve::{Options, Restart, Stopped};
+use web_root::WebRoot;
 
 /// The server's version, the crate's own.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -41,13 +48,17 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[command(group(ArgGroup::new("mode").required(true).args(["managed", "listen"])))]
 struct Cli {
     /// Run as the desktop app's sidecar: on 127.0.0.1, on a port of its choosing, with a JSON
-    /// ready line on stdout and a fresh token in %LOCALAPPDATA%\tetera2\. It stops when its
-    /// stdin closes.
+    /// ready line on stdout and a fresh token in %LOCALAPPDATA%\tetera2\tokens\, which every
+    /// interaction then needs. It stops when its stdin closes.
     #[arg(long)]
     managed: bool,
     /// Serve on this address, such as 127.0.0.1:5000, until Ctrl-C.
     #[arg(long, value_name = "ADDRESS")]
     listen: Option<SocketAddr>,
+    /// Serve this folder's files at /, such as the server bundle's web\, for what the Things
+    /// don't answer.
+    #[arg(long, value_name = "FOLDER")]
+    web_root: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -58,9 +69,12 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let restart = Restart::default();
-    let stopped = match cli.listen {
-        Some(address) => listen(address, restart).await,
-        None => managed::run(restart).await,
+    let stopped = match cli.web_root.as_deref().map(WebRoot::new).transpose() {
+        Err(why) => Err(why),
+        Ok(web_root) => match cli.listen {
+            Some(address) => listen(address, web_root, restart).await,
+            None => managed::run(restart, web_root).await,
+        },
     };
     match stopped {
         Ok(stopped) => ExitCode::from(stopped.code()),
@@ -73,12 +87,20 @@ async fn main() -> ExitCode {
 }
 
 /// Serves on `address` until Ctrl-C, saying where on stdout.
-async fn listen(address: SocketAddr, restart: Restart) -> Result<Stopped, String> {
+async fn listen(
+    address: SocketAddr,
+    web_root: Option<WebRoot>,
+    restart: Restart,
+) -> Result<Stopped, String> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|e| format!("can't listen on {address}: {e}"))?;
     let bound = listener.local_addr().map_err(|e| e.to_string())?;
-    let server = serve::server(DEFAULT_SHUTDOWN_GRACE)?;
+    let server = serve::server(Options {
+        grace: DEFAULT_SHUTDOWN_GRACE,
+        token: None,
+        web_root,
+    })?;
     println!("tetera2-server {VERSION} serving on http://{bound}/");
     serve::serve(server, listener, shutdown_signal(), restart).await
 }
@@ -118,5 +140,14 @@ mod tests {
         assert!(parse(&["--managed"]).unwrap().managed);
         let cli = parse(&["--listen", "0.0.0.0:5000"]).unwrap();
         assert_eq!(cli.listen, Some("0.0.0.0:5000".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_web_root_goes_with_either_mode() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["tetera2-server"], args].concat());
+        let cli = parse(&["--listen", "127.0.0.1:5000", "--web-root", "web"]).unwrap();
+        assert_eq!(cli.web_root, Some(PathBuf::from("web")));
+        assert!(parse(&["--managed", "--web-root", "web"]).is_ok());
+        assert!(parse(&["--web-root", "web"]).is_err(), "it isn't a mode");
     }
 }
