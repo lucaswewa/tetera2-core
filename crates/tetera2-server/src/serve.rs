@@ -7,11 +7,10 @@ use std::time::Duration;
 
 use teta_wot::http::axum::middleware::from_fn_with_state;
 use teta_wot::server::{Security, ThingServer};
-use tetera2_things::System;
+use tetera2_things::{API_VERSION, System};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
-use crate::VERSION;
 use crate::web_root::{self, WebRoot};
 
 /// The exit code that asks a supervisor to start the server again (tetera2's ADR-0004):
@@ -70,6 +69,9 @@ impl Restart {
     }
 }
 
+/// The API's title, in the OpenAPI document and the API's docs pages.
+pub const API_TITLE: &str = "tetera2-core";
+
 /// What the server is built with.
 pub struct Options {
     /// How long it waits for requests in progress when it stops.
@@ -89,7 +91,8 @@ pub struct Options {
 ///    the API's docs stay public, so that clients can learn what to send.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let mut builder = ThingServer::builder()
-        .api_info("tetera2-core", VERSION)
+        // The API's version, not the release's: the contracts change only when the API does.
+        .api_info(API_TITLE, API_VERSION)
         .shutdown_grace(options.grace)
         .thing("system", System::default());
     if let Some(token) = options.token {

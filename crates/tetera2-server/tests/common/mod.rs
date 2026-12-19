@@ -178,14 +178,20 @@ impl Answer {
     }
 }
 
-/// `method path` on `127.0.0.1:port` over HTTP/1.1, with `headers`.
+/// `method path` on `127.0.0.1:port` over HTTP/1.1, with `headers`, and `Host: 127.0.0.1:port`
+/// unless they name another.
 pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)]) -> Answer {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    let mut head =
-        format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n");
+    let mut head = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
+    if !headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+    {
+        head.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
+    }
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }

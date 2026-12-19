@@ -1,6 +1,7 @@
 //! tetera2-core's workspace tasks, run as `cargo xtask <command>` from anywhere in the repository.
 
 mod ci;
+mod contracts;
 mod exec;
 mod gate;
 mod release;
@@ -15,12 +16,14 @@ cargo xtask <command>
 
   gate                    every check on the working tree, stopping at the first failure:
                           before each commit
+  contracts               the control plane's contract, written again by the server into
+                          contracts/: openapi.json and thing-descriptions.json
   ci [<commit>]           CI on this machine: every check, on a fresh clone of the commit
                           (HEAD by default), a log a step and a summary for the pull request
                           in target/ci/runs/
   release <tag>           a release on this machine: on a fresh clone of the tag, every
-                          check, then the server's zip and SHA256SUMS, into dist/<tag>/, for
-                          the owner to publish
+                          check, then the server's zip, its contracts and SHA256SUMS, into
+                          dist/<tag>/, for the owner to publish
 ";
 
 fn main() -> ExitCode {
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
     let root = root();
     let result = match args.as_slice() {
         ["gate"] => gate::run(&root),
+        ["contracts"] => contracts::run(&root),
         ["ci"] => ci::run(&root, None),
         // The commit's own xtask, run by `ci` in its clone.
         ["ci", "--in-clone", out] => ci::in_clone(&root, Path::new(out)),

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::contracts;
 use crate::steps::{self, Step};
 
 /// The gate's steps for the repository at `root`.
@@ -15,6 +16,7 @@ pub fn checks(root: &Path) -> Vec<Step> {
         command
     };
     let lock_root = root.to_owned();
+    let contracts_root = root.to_owned();
 
     vec![
         Step::check("lockfile: nothing from a local checkout", move || {
@@ -34,6 +36,9 @@ pub fn checks(root: &Path) -> Vec<Step> {
             ]),
         ),
         Step::run("cargo test", cargo(&["test", "--workspace", "--locked"])),
+        Step::check("contracts: what the server writes", move || {
+            contracts::check(&contracts_root)
+        }),
         // Errors only: the duplicate versions it warns of are noise here.
         Step::run(
             "cargo deny: licences, advisories, sources",
