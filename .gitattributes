@@ -1,0 +1,7 @@
+# The repository stores LF (CLAUDE.md); Git turns it into the checkout's line endings.
+* text=auto eol=lf
+
+# Binary files.
+*.png binary
+*.exe binary
+*.zip binary

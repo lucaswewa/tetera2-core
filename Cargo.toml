@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+# 0.0.0 until the first release, 0.1.0, in C1.4.
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+repository = "https://github.com/lucaswewa/tetera2-core"
+publish = false
+
+# Versions at least two weeks old when they were chosen (CLAUDE.md, Dependencies).
+[workspace.dependencies]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
