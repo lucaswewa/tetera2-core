@@ -59,12 +59,8 @@ impl Snapshot {
     /// The snapshot that `transaction` makes of this one, at the next version, and its change;
     /// or why it's refused, which changes nothing. Only the writer calls it, so only the writer
     /// makes versions.
-    pub(crate) fn after(&self, transaction: Transaction) -> Result<(Snapshot, Change), Refusal> {
-        let Transaction {
-            session,
-            command,
-            edits,
-        } = transaction;
+    pub(crate) fn after(&self, transaction: &Transaction) -> Result<(Snapshot, Change), Refusal> {
+        let edits = &transaction.edits;
         if edits.is_empty() {
             return Err(Refusal::Empty);
         }
@@ -74,7 +70,7 @@ impl Snapshot {
         let mut entities = self.entities.clone();
         let mut next = self.next;
         let mut operations = Vec::with_capacity(edits.len());
-        for (index, edit) in edits.into_iter().enumerate() {
+        for (index, edit) in edits.iter().enumerate() {
             if !edit.is_finite() {
                 return Err(Refusal::NotFinite { edit: index });
             }
@@ -90,32 +86,40 @@ impl Snapshot {
                     next += 1;
                     let entity = Entity {
                         id,
-                        kind,
-                        transform,
-                        material,
-                        data,
+                        kind: kind.clone(),
+                        transform: *transform,
+                        material: material.clone(),
+                        data: data.clone(),
                     };
                     entities.insert(id, Arc::new(entity.clone()));
                     Operation::EntityAdded { entity }
                 }
-                Edit::Remove { id } => {
+                &Edit::Remove { id } => {
                     entities.remove(&id).ok_or_else(|| missing(id))?;
                     Operation::EntityRemoved { id }
                 }
-                Edit::SetTransform { id, transform } => {
+                &Edit::SetTransform { id, transform } => {
                     changed(&mut entities, id)
                         .ok_or_else(|| missing(id))?
                         .transform = transform;
                     Operation::TransformChanged { id, transform }
                 }
                 Edit::SetMaterial { id, material } => {
-                    let entity = changed(&mut entities, id).ok_or_else(|| missing(id))?;
+                    let entity = changed(&mut entities, *id).ok_or_else(|| missing(*id))?;
                     entity.material = material.clone();
-                    Operation::MaterialChanged { id, material }
+                    Operation::MaterialChanged {
+                        id: *id,
+                        material: material.clone(),
+                    }
                 }
                 Edit::SetData { id, data } => {
-                    changed(&mut entities, id).ok_or_else(|| missing(id))?.data = data.clone();
-                    Operation::DataChanged { id, data }
+                    changed(&mut entities, *id)
+                        .ok_or_else(|| missing(*id))?
+                        .data = data.clone();
+                    Operation::DataChanged {
+                        id: *id,
+                        data: data.clone(),
+                    }
                 }
             });
         }
@@ -126,8 +130,8 @@ impl Snapshot {
         };
         let change = Change {
             version,
-            session,
-            command,
+            session: transaction.session.clone(),
+            command: transaction.command.clone(),
             operations,
         };
         Ok((snapshot, change))
@@ -158,6 +162,7 @@ mod tests {
         Transaction {
             session: "s1".into(),
             command: "c1".into(),
+            base: Version::new(0).unwrap(),
             edits,
         }
     }
@@ -180,7 +185,7 @@ mod tests {
     #[test]
     fn the_first_version_gives_the_first_entity_id_1() {
         let (snapshot, change) = Snapshot::empty()
-            .after(transaction(vec![add("mesh")]))
+            .after(&transaction(vec![add("mesh")]))
             .unwrap();
         assert_eq!(snapshot.version().get(), 1);
         let entity = snapshot.entity(id(1)).expect("entity 1");
@@ -201,7 +206,7 @@ mod tests {
     #[test]
     fn each_edit_finds_the_entities_as_the_edits_before_it_left_them() {
         let (snapshot, _) = Snapshot::empty()
-            .after(transaction(vec![
+            .after(&transaction(vec![
                 add("mesh"),
                 moved(id(1), 2.0),
                 add("points"),
@@ -209,7 +214,7 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.entity(id(1)).unwrap().transform[12], 2.0);
         assert_eq!(snapshot.len(), 2);
-        let refused = snapshot.after(transaction(vec![
+        let refused = snapshot.after(&transaction(vec![
             Edit::Remove { id: id(1) },
             moved(id(1), 3.0),
         ]));
@@ -221,14 +226,14 @@ mod tests {
 
     #[test]
     fn a_transaction_without_edits_is_refused() {
-        let refused = Snapshot::empty().after(transaction(vec![]));
+        let refused = Snapshot::empty().after(&transaction(vec![]));
         assert_eq!(refused.unwrap_err(), Refusal::Empty);
     }
 
     #[test]
     fn numbers_that_json_cant_carry_are_refused() {
         let (snapshot, _) = Snapshot::empty()
-            .after(transaction(vec![add("mesh")]))
+            .after(&transaction(vec![add("mesh")]))
             .unwrap();
         let mut transform = IDENTITY;
         transform[5] = f64::NAN;
@@ -260,7 +265,7 @@ mod tests {
             ],
         ] {
             let last = edits.len() - 1;
-            let refused = snapshot.after(transaction(edits.clone()));
+            let refused = snapshot.after(&transaction(edits.clone()));
             assert_eq!(
                 refused.unwrap_err(),
                 Refusal::NotFinite { edit: last },
@@ -272,10 +277,10 @@ mod tests {
     #[test]
     fn an_id_is_never_given_twice() {
         let (one, _) = Snapshot::empty()
-            .after(transaction(vec![add("mesh"), Edit::Remove { id: id(1) }]))
+            .after(&transaction(vec![add("mesh"), Edit::Remove { id: id(1) }]))
             .unwrap();
         assert!(one.is_empty());
-        let (two, _) = one.after(transaction(vec![add("mesh")])).unwrap();
+        let (two, _) = one.after(&transaction(vec![add("mesh")])).unwrap();
         assert_eq!(two.entities().map(|e| e.id.get()).collect::<Vec<_>>(), [2]);
     }
 
@@ -285,20 +290,20 @@ mod tests {
             version: Version::MAX,
             ..Snapshot::empty()
         };
-        let refused = last.after(transaction(vec![add("mesh")]));
+        let refused = last.after(&transaction(vec![add("mesh")]));
         assert_eq!(refused.unwrap_err(), Refusal::Exhausted);
 
         let (full, _) = Snapshot {
             next: MAX_SAFE,
             ..Snapshot::empty()
         }
-        .after(transaction(vec![add("mesh")]))
+        .after(&transaction(vec![add("mesh")]))
         .unwrap();
         assert!(full.entity(EntityId::MAX).is_some(), "the last id is given");
-        let refused = full.after(transaction(vec![add("mesh")]));
+        let refused = full.after(&transaction(vec![add("mesh")]));
         assert_eq!(refused.unwrap_err(), Refusal::Exhausted);
         let (moved, _) = full
-            .after(transaction(vec![moved(EntityId::MAX, 1.0)]))
+            .after(&transaction(vec![moved(EntityId::MAX, 1.0)]))
             .unwrap();
         assert_eq!(moved.version().get(), 2, "other edits still apply");
     }
@@ -307,10 +312,14 @@ mod tests {
     fn a_version_copies_only_the_entities_it_changes() {
         let handle = Handle::from_bytes([7; 32]);
         let (before, _) = Snapshot::empty()
-            .after(transaction(vec![add("mesh"), add("points"), add("volume")]))
+            .after(&transaction(vec![
+                add("mesh"),
+                add("points"),
+                add("volume"),
+            ]))
             .unwrap();
         let (after, _) = before
-            .after(transaction(vec![
+            .after(&transaction(vec![
                 moved(id(1), 1.0),
                 Edit::SetData {
                     id: id(3),

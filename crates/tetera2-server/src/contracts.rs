@@ -92,6 +92,15 @@ mod tests {
             document["paths"]["/system/api_version"]["get"].is_object(),
             "{document:#}"
         );
+        for command in [
+            "add_entity",
+            "remove_entity",
+            "set_material",
+            "set_transform",
+        ] {
+            let path = &document["paths"][format!("/document/{command}")];
+            assert!(path["post"].is_object(), "{command}: {document:#}");
+        }
         assert!(
             document["components"]["securitySchemes"]
                 .to_string()
@@ -107,6 +116,7 @@ mod tests {
         let system = &all["system"];
         assert_eq!(system["title"], "System");
         assert_eq!(system["base"], BASE);
+        assert_eq!(all["document"]["title"], "Document");
         assert_eq!(
             system["id"],
             teta_wot::server::td_id(SERVER_ID, "system"),

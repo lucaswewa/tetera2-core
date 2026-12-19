@@ -10,7 +10,7 @@ use proptest::sample::{Index, select};
 
 use crate::{
     Change, Data, Edit, Entity, EntityId, Handle, Material, Operation, Refusal, Snapshot,
-    Transaction, Transform,
+    Transaction, Transform, Version,
 };
 
 /// The document as the model has it.
@@ -164,6 +164,7 @@ impl Plan {
         Transaction {
             session: self.session.into(),
             command: format!("c{}", self.command),
+            base: Version::new(model.version).unwrap(),
             edits: edits.collect(),
         }
     }
@@ -184,7 +185,7 @@ fn run(plans: &[Plan]) -> Vec<Step> {
     let mut steps = vec![];
     for plan in plans {
         let transaction = plan.transaction(&model);
-        let answer = snapshot.after(transaction.clone());
+        let answer = snapshot.after(&transaction);
         let answer = answer.map(|(next, change)| (Arc::new(next), change));
         let expected = model.after(&transaction);
         let before = Arc::clone(&snapshot);

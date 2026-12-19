@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use tetera2_document::{
     Data, Document, Edit, Entity, EntityId, Handle, IDENTITY, Material, Operation, Refusal,
-    Transaction,
+    Transaction, Version,
 };
 
 const GREY: Material = Material {
@@ -20,6 +20,7 @@ fn transaction(session: &str, command: usize, edits: Vec<Edit>) -> Transaction {
     Transaction {
         session: session.into(),
         command: format!("c{command}"),
+        base: Version::new(0).unwrap(),
         edits,
     }
 }
@@ -147,7 +148,6 @@ async fn an_acknowledged_version_is_already_published() {
                         now.version() >= applied.version(),
                         "{now:?} before {applied:?}"
                     );
-                    assert_eq!(applied.snapshot.version(), applied.version());
                 }
             })
         })

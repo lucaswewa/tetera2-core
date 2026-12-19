@@ -80,6 +80,7 @@ async fn edit(document: &Document, task: u8) -> Vec<(u64, String)> {
         let transaction = Transaction {
             session: session.clone(),
             command: format!("c{n}"),
+            base: document.snapshot().version(),
             edits,
         };
         let applied = document.apply(transaction).await.expect("applied");

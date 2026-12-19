@@ -7,7 +7,8 @@
 //!   sessions will (C8.1). It answers requests that name loopback, the address, or a name given
 //!   with `--allow-host` ([`hosts`]).
 //!
-//! Either way it serves the `system` Thing, from `tetera2-things`; the content store's blobs at
+//! Either way it serves the `system` and `document` Things, from `tetera2-things`, the document's
+//! commands applied by its writer, from `tetera2-document`; the content store's blobs at
 //! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]); and with
 //! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store is in the data
 //! root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>` says where.

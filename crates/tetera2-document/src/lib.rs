@@ -10,13 +10,21 @@
 //! - **The writer** is one task, which applies transactions in the order they come, and is the
 //!   only code that makes a version ([`Document`]). It publishes a version's snapshot before it
 //!   answers, so a version that's been acknowledged can already be read.
+//! - **A command is applied once,** however often it's sent: a transaction names its session
+//!   and its command's id, and the writer remembers the last [`WINDOW`] it applied. Sent again,
+//!   a command is answered as it was the first time and changes nothing; its id sent again with
+//!   other edits is refused ([`Refusal::Reused`]).
+//! - **The queue is bounded** ([`QUEUE`]): past it, [`Document::try_apply`] refuses with
+//!   [`Refusal::Busy`] rather than waiting.
 //! - **A snapshot** is the entities at one version ([`Snapshot`]). It never changes, and its
 //!   readers share it. Each entity is in an `Arc` of its own, copied when a transaction changes
 //!   it, so a version copies only the entities its transaction changes and shares the rest with
 //!   the version before it.
 //!
-//! Nothing serves the document yet: commands come in C2.3, as the `document` Thing's actions.
+//! Clients change it with commands, the `document` Thing's actions (`tetera2-things`): each one
+//! a transaction.
 
+mod recent;
 mod snapshot;
 mod transaction;
 mod writer;
@@ -27,6 +35,7 @@ mod properties;
 pub use tetera2_protocol::scene::{Change, Data, Entity, Material, Operation, Transform};
 pub use tetera2_protocol::{EntityId, Handle, Version};
 
+pub use recent::WINDOW;
 pub use snapshot::Snapshot;
 pub use transaction::{Applied, Edit, Refusal, Transaction};
 pub use writer::{Document, QUEUE};

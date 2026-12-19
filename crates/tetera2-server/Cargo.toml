@@ -18,6 +18,7 @@ getrandom.workspace = true
 serde_json.workspace = true
 teta-wot.workspace = true
 tetera2-content.workspace = true
+tetera2-document.workspace = true
 tetera2-things.workspace = true
 tokio.workspace = true
 tracing.workspace = true

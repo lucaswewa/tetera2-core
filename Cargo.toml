@@ -18,6 +18,7 @@ teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.3.0" }
 tetera2-protocol = { git = "https://github.com/lucaswewa/tetera2-protocol", tag = "v0.1.0" }
 
 tetera2-content = { path = "crates/tetera2-content" }
+tetera2-document = { path = "crates/tetera2-document" }
 tetera2-things = { path = "crates/tetera2-things" }
 
 # BLAKE3, which names content (tetera2-protocol's Handle). Only Rust, without C or assembly, as
@@ -29,6 +30,10 @@ getrandom = "0.3"
 # Property tests, tetera2-document's. 1.11, not 1.12, which moves to rand 0.10: that would put a
 # second rand in the lock for the tests alone, where 1.11 uses the lock's rand 0.9.
 proptest = { version = "~1.11.0", default-features = false, features = ["std"] }
+# The Things' inputs and outputs, and their JSON Schemas, as teta-wot takes them: the versions it
+# put in the lock.
+schemars = "1.2.2"
+serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.3"
 tokio = { version = "1.47", features = ["fs", "macros", "net", "rt-multi-thread"] }
