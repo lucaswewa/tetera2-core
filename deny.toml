@@ -51,7 +51,8 @@ unused-allowed-license = "allow"
 exceptions = []
 
 # The workspace's own crates aren't published (`publish = false`), and tetera2-core has no
-# licence yet: the owner chooses it.
+# licence yet: the owner chooses it. tetera2-protocol, the owner's too, is the same so far
+# (C2.1), so this skips it as well.
 [licenses.private]
 ignore = true
 
