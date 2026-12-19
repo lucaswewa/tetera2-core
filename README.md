@@ -22,8 +22,11 @@ Layered: each depends only on those below it, and the server is the only binary.
 
 ```
 crates/tetera2-server/  the server binary
+crates/tetera2-things/  the teta-wot Things: system, so far
+contracts/              the control plane's contract, as the server writes it
 xtask/                  the gate, local CI and releases
 deny.toml               cargo-deny's checks: the licences allowed, advisories, the sources of crates
+CHANGELOG.md            what each release holds
 CLAUDE.md               the rules for working here: delivering a change, dependencies, tests, checks
 ```
 
@@ -59,10 +62,12 @@ Windows 11 on x86_64 only (CLAUDE.md).
 
 ## Status
 
-Milestone 1, a core that starts.
+Milestone 1, a core that starts:
 
 - **C1.1:** the server runs managed, as the desktop app's sidecar, or on an address of its own.
 - **C1.2:** it serves the `system` Thing, whose `api_version` tetera2's UI checks. Managed, it requires the token. It serves a web root. Only the desktop app's page and its own may use it from a browser, and it answers only requests that name it, against DNS rebinding.
 - **C1.3:** it writes its own contracts, the OpenAPI document and the Thing Descriptions. They're committed, and the gate checks them.
 
-The first release, 0.1.0, comes next (C1.4).
+- **C1.4:** 0.1.0, the first release, for tetera2 to pin. [CHANGELOG.md](CHANGELOG.md) says what each release holds.
+
+Next in the plan: milestone 2, a mesh on screen, which starts with the content store (C2.1).
