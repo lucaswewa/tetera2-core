@@ -15,9 +15,11 @@ use std::future::Future;
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use teta_wot::server::{Hosts, shutdown_signal};
+use tetera2_content::Store;
 use tokio::net::TcpListener;
 
 use crate::VERSION;
@@ -29,8 +31,13 @@ use crate::web_root::WebRoot;
 /// after which the shell kills it.
 pub const GRACE: Duration = Duration::from_secs(3);
 
-/// Runs the server as the desktop app's sidecar, with `web_root` served at `/` if there is one.
-pub async fn run(restart: Restart, web_root: Option<WebRoot>) -> Result<Stopped, String> {
+/// Runs the server as the desktop app's sidecar, with `web_root` served at `/` if there is one,
+/// and the content of `store` at `/data/`.
+pub async fn run(
+    restart: Restart,
+    web_root: Option<WebRoot>,
+    store: Arc<Store>,
+) -> Result<Stopped, String> {
     let token = Token::write(&token::folder()?)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
@@ -41,6 +48,7 @@ pub async fn run(restart: Restart, web_root: Option<WebRoot>) -> Result<Stopped,
         token: Some(token.secret().to_owned()),
         web_root,
         hosts: Hosts::loopback(),
+        store: Some(store),
     })?;
 
     let line = ready_line(port, std::process::id(), token.path())?;

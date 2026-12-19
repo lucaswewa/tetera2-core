@@ -92,7 +92,7 @@ pub fn folder() -> Result<PathBuf, String> {
 }
 
 /// 32 random bytes from the operating system, in lower-case hex.
-fn secret() -> Result<String, String> {
+pub fn secret() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| format!("can't make a token: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())

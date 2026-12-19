@@ -4,6 +4,8 @@
 //! - **The Things come first.** A `GET` or `HEAD` goes to teta-wot, and only if it answers 404 is
 //!   the folder searched. So a file never hides an affordance, and the token check is never
 //!   skipped: a request that needs the token is refused with 401, not answered by a file.
+//! - **A route's own 404 stands,** such as `/data/{hash}`'s for content a session may not read
+//!   ([`Answered`]): no file answers in its place.
 //! - **The folder's files are public,** as the Thing Descriptions are: a browser loads the page
 //!   before it can know a token.
 //! - **`/`, and a path ending in `/`,** are that folder's `index.html`.
@@ -60,6 +62,11 @@ impl WebRoot {
     }
 }
 
+/// Marks a route's own 404 as its answer, which the folder doesn't replace: `/data/{hash}`'s,
+/// so that a file never stands in for content (`crate::data`).
+#[derive(Debug, Clone, Copy)]
+pub struct Answered;
+
 /// The middleware: what teta-wot doesn't find, the folder may have.
 pub async fn serve(State(root): State<Arc<WebRoot>>, request: Request, next: Next) -> Response {
     let head = match *request.method() {
@@ -69,7 +76,9 @@ pub async fn serve(State(root): State<Arc<WebRoot>>, request: Request, next: Nex
     };
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
-    if response.status() != StatusCode::NOT_FOUND {
+    if response.status() != StatusCode::NOT_FOUND
+        || response.extensions().get::<Answered>().is_some()
+    {
         return response;
     }
     let Some(file) = root.find(&path).await else {

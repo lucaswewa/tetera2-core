@@ -4,6 +4,22 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **The content store,** `tetera2-content`: blobs named by their BLAKE3 hash, tetera2-protocol 0.1.0's `Handle`.
+  - On disk, in the data root's `content\`. Each blob is written whole and synced before it takes its name, so it survives a restart, and a crash leaves none half-written.
+  - In memory, those used last, up to 256 MiB.
+  - A file whose bytes aren't its name's content is refused, never served.
+  - The store keeps which documents refer to each blob.
+- **`GET /data/{hash}`,** in either mode: content by its handle, for a session that may read a document that refers to it ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 8: a hash isn't a permission).
+  - Any other session gets `404`, as for content the core hasn't, so that it can't learn by a hash what the core holds.
+  - It's cached as immutable, `private`, with the handle as its `ETag`. `If-None-Match` gets `304`, after the read check.
+  - A path that isn't 64 lowercase hex digits gets `400`.
+  - Documents come in C2.2: until then, no session may read any.
+- **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
+- **`--data-root <folder>`,** with either mode: where the core keeps its data. By default, `%LOCALAPPDATA%\tetera2\data\`.
+- **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
+
 ## [0.1.0] - 2026-12-19
 
 The first release: the core's server, which tetera2's desktop app starts as its sidecar, serving the `system` Thing whose API version tetera2's UI checks. It's built on teta-wot 0.3.0. Its assets are `tetera2-server-0.1.0-x86_64-pc-windows-msvc.zip`, holding `tetera2-server.exe`; the control plane's contract, `openapi.json` and `thing-descriptions.json`; and `SHA256SUMS` ([ADR-0003](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0003-repositories-pins-and-deliverables.md)). It runs on Windows 11 on x86_64 only.

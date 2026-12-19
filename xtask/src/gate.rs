@@ -8,6 +8,10 @@ use std::process::Command;
 use crate::contracts;
 use crate::steps::{self, Step};
 
+/// The server's feature for its tests: routes that put content and start sessions. The tests
+/// run with it, and clippy checks the code both with it and as a release is built, without it.
+const TEST_ROUTES: &str = "tetera2-server/testing";
+
 /// The gate's steps for the repository at `root`.
 pub fn checks(root: &Path) -> Vec<Step> {
     let cargo = |args: &[&str]| {
@@ -35,7 +39,24 @@ pub fn checks(root: &Path) -> Vec<Step> {
                 "warnings",
             ]),
         ),
-        Step::run("cargo test", cargo(&["test", "--workspace", "--locked"])),
+        Step::run(
+            "cargo clippy: with the test routes",
+            cargo(&[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--features",
+                TEST_ROUTES,
+                "--",
+                "-D",
+                "warnings",
+            ]),
+        ),
+        Step::run(
+            "cargo test",
+            cargo(&["test", "--workspace", "--locked", "--features", TEST_ROUTES]),
+        ),
         Step::check("contracts: what the server writes", move || {
             contracts::check(&contracts_root)
         }),

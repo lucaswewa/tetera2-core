@@ -6,7 +6,7 @@ It publishes the server, `tetera2-server.exe`, which tetera2's desktop app start
 
 ## The crates
 
-Layered: each depends only on those below it, and the server is the only binary. The server and the Things exist so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
+Layered: each depends only on those below it, and the server is the only binary. The server, the Things and the content store exist so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
 
 | Crate | Holds | From |
 |---|---|---|
@@ -21,13 +21,14 @@ Layered: each depends only on those below it, and the server is the only binary.
 ## What's here
 
 ```
-crates/tetera2-server/  the server binary
-crates/tetera2-things/  the teta-wot Things: system, so far
-contracts/              the control plane's contract, as the server writes it
-xtask/                  the gate, local CI and releases
-deny.toml               cargo-deny's checks: the licences allowed, advisories, the sources of crates
-CHANGELOG.md            what each release holds
-CLAUDE.md               the rules for working here: delivering a change, dependencies, tests, checks
+crates/tetera2-server/   the server binary
+crates/tetera2-things/   the teta-wot Things: system, so far
+crates/tetera2-content/  the content store: blobs by their BLAKE3 handles, and who may read them
+contracts/               the control plane's contract, as the server writes it
+xtask/                   the gate, local CI and releases
+deny.toml                cargo-deny's checks: the licences allowed, advisories, the sources of crates
+CHANGELOG.md             what each release holds
+CLAUDE.md                the rules for working here: delivering a change, dependencies, tests, checks
 ```
 
 ## Setting up
@@ -54,9 +55,11 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | `cargo run -p tetera2-server -- --managed` | the server as the desktop app's sidecar (tetera2's [ADR-0004](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0004-the-desktop-shell-and-the-core-sidecar.md)): on 127.0.0.1, on a port of its choosing, with a JSON ready line on stdout and a fresh token in `%LOCALAPPDATA%\tetera2\tokens\`, which every interaction needs as a bearer token. Closing its stdin (Ctrl+Z, then Enter) stops it |
 | `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C. It asks for no token yet. It answers requests that name loopback or the address; `--allow-host lab-pc.local`, once for each, adds the names clients use on a network |
 | `--web-root <folder>`, with either | that folder's files at `/`, such as tetera2's browser build (`web\dist\browser`), for what the Things don't answer |
+| `--data-root <folder>`, with either | where the core keeps its data: its content store, in `content\`. By default, `%LOCALAPPDATA%\tetera2\data\` |
+| `cargo run -p tetera2-server --features testing -- --managed` | the server with its test routes, which put content and start sessions ([`src/testing.rs`](crates/tetera2-server/src/testing.rs)). A release is built without them |
 | `cargo run -p tetera2-server -- --print-openapi` | the OpenAPI document; `--print-thing-descriptions`, every Thing's Description. Neither serves |
 | `cargo xtask contracts` | writes them again into [`contracts/`](contracts/README.md), the control plane's contract. The gate fails until they're the server's |
-| `cargo xtask gate` | every check, on the working tree: the lockfile, formatting, clippy, the tests, the contracts, cargo-deny. Run it before each commit |
+| `cargo xtask gate` | every check, on the working tree: the lockfile, formatting, clippy without the test routes and with them, the tests, the contracts, cargo-deny. Run it before each commit |
 | `cargo xtask ci` | CI, on this machine (tetera2's [ADR-0006](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0006-local-ci-and-releases.md)): every check, on a fresh clone of the last commit. Its summary, in `target/ci/runs/`, goes in the pull request |
 | `cargo xtask release v0.1.0` | a release, on this machine: `ci`'s checks on a fresh clone of the tag, then the server in release mode, its zip, its contracts and `SHA256SUMS`, into `dist/v0.1.0/`, for the owner to publish |
 
@@ -67,7 +70,10 @@ Milestone 1, a core that starts:
 - **C1.1:** the server runs managed, as the desktop app's sidecar, or on an address of its own.
 - **C1.2:** it serves the `system` Thing, whose `api_version` tetera2's UI checks. Managed, it requires the token. It serves a web root. Only the desktop app's page and its own may use it from a browser, and it answers only requests that name it, against DNS rebinding.
 - **C1.3:** it writes its own contracts, the OpenAPI document and the Thing Descriptions. They're committed, and the gate checks them.
-
 - **C1.4:** 0.1.0, the first release, for tetera2 to pin. [CHANGELOG.md](CHANGELOG.md) says what each release holds.
 
-Next in the plan: milestone 2, a mesh on screen, which starts with the content store (C2.1).
+Milestone 2, a mesh on screen:
+
+- **C2.1:** the content store keeps blobs by their BLAKE3 handles, on disk in the data root and in memory. `GET /data/{hash}` serves a blob to a session that may read a document that refers to it, and answers any other session as if the core hadn't it. No session may read a document until documents come.
+
+Next in the plan: the document (C2.2).

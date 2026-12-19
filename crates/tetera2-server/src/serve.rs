@@ -7,10 +7,13 @@ use std::time::Duration;
 
 use teta_wot::http::axum::middleware::from_fn_with_state;
 use teta_wot::server::{Cors, Hosts, Security, ThingServer};
+use tetera2_content::Store;
 use tetera2_things::{API_VERSION, System};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+use crate::data;
+use crate::sessions::Sessions;
 use crate::web_root::{self, WebRoot};
 
 /// The exit code that asks a supervisor to start the server again (tetera2's ADR-0004):
@@ -80,16 +83,20 @@ pub const DESKTOP_ORIGIN: &str = "http://tauri.localhost";
 pub struct Options {
     /// How long it waits for requests in progress when it stops.
     pub grace: Duration,
-    /// The token that every interaction needs, as a bearer token. Without one, none is asked
-    /// for.
+    /// The token of the desktop app's session, which every interaction needs, as a bearer token
+    /// ([`crate::sessions`]). Without one, none is asked for, and every client is the anonymous
+    /// session.
     pub token: Option<String>,
     /// A folder served at `/`.
     pub web_root: Option<WebRoot>,
     /// The names a request's `Host` may give ([`crate::hosts`]).
     pub hosts: Hosts,
+    /// The content store, which `/data/{hash}` serves ([`data`]). Without one, there is no such
+    /// route: the contracts need none.
+    pub store: Option<Arc<Store>>,
 }
 
-/// The core's server: its Things, and around them, outermost first,
+/// The core's server: its Things and its own routes, and around them, outermost first,
 ///
 /// 1. teta-wot's `Host` check: a request that names another host than the server's is refused
 ///    with 421, whatever it asks for ([`crate::hosts`]);
@@ -98,9 +105,12 @@ pub struct Options {
 ///    with 403, so that a page can't even send what it couldn't read. A request without an
 ///    `Origin`, from a program rather than a page, passes;
 /// 3. the web root, if there is one, for what the Things don't find ([`web_root`]);
-/// 4. the Things, which check the token route by route. Their descriptions, the directory and
+/// 4. the core's own routes, `/data/{hash}` ([`data`]), and in a build for the tests, `/testing/`
+///    (`crate::testing`). teta-wot checks the token in front of them;
+/// 5. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
 pub fn server(options: Options) -> Result<ThingServer, String> {
+    let sessions = Sessions::default();
     let mut builder = ThingServer::builder()
         // The API's version, not the release's: the contracts change only when the API does.
         .api_info(API_TITLE, API_VERSION)
@@ -109,7 +119,19 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .cors(Cors::origins([DESKTOP_ORIGIN]))
         .thing("system", System::default());
     if let Some(token) = options.token {
-        builder = builder.security(Security::bearer(token));
+        sessions.add(&token);
+        // teta-wot checks requests with the authenticator, the sessions. Its `security` still
+        // describes the token in the OpenAPI document, which takes it from there alone.
+        builder = builder
+            .security(Security::bearer(token))
+            .authenticator(sessions.clone());
+        #[cfg(feature = "testing")]
+        if let Some(store) = &options.store {
+            builder = builder.merge(crate::testing::routes(Arc::clone(store), sessions.clone()));
+        }
+    }
+    if let Some(store) = options.store {
+        builder = builder.merge(data::routes(store, sessions));
     }
     if let Some(root) = options.web_root {
         builder = builder.layer(from_fn_with_state(Arc::new(root), web_root::serve));
@@ -159,6 +181,7 @@ mod tests {
             token: None,
             web_root: None,
             hosts: Hosts::loopback(),
+            store: None,
         })
         .unwrap()
     }

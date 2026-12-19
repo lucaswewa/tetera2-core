@@ -56,6 +56,7 @@ fn things() -> Result<teta_wot::server::ThingServer, String> {
         token: None,
         web_root: None,
         hosts: Hosts::loopback(),
+        store: None,
     })
 }
 

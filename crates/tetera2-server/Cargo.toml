@@ -7,11 +7,17 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Routes that put content and start sessions, for the tests (src/testing.rs). `cargo xtask gate`
+# tests with it; a release is built without it.
+testing = []
+
 [dependencies]
 clap.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
 teta-wot.workspace = true
+tetera2-content.workspace = true
 tetera2-things.workspace = true
 tokio.workspace = true
 tracing.workspace = true
