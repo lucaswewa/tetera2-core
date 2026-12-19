@@ -22,7 +22,7 @@ Layered: each depends only on those below it, and the server is the only binary.
 
 ```
 crates/tetera2-server/   the server binary
-crates/tetera2-things/   the teta-wot Things: system, so far
+crates/tetera2-things/   the teta-wot Things: system, and document, whose actions are the commands
 crates/tetera2-document/ the document: entities, transactions, snapshots and their one writer
 crates/tetera2-content/  the content store: blobs by their BLAKE3 handles, and who may read them
 contracts/               the control plane's contract, as the server writes it
@@ -59,6 +59,7 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | `--data-root <folder>`, with either | where the core keeps its data: its content store, in `content\`. By default, `%LOCALAPPDATA%\tetera2\data\` |
 | `cargo run -p tetera2-server --features testing -- --managed` | the server with its test routes, which put content and start sessions ([`src/testing.rs`](crates/tetera2-server/src/testing.rs)). A release is built without them |
 | `cargo run -p tetera2-document --example transactions` | C2.2's test program: a hundred transactions from four tasks at once, the versions they made, and the entities at the last |
+| `curl.exe -X POST http://127.0.0.1:5000/document/add_entity -H "Content-Type: application/json" --data-binary "@add.json"` | a command, to a server on `--listen 127.0.0.1:5000`: it answers `201` with the invocation, whose `href` gives its status, and with `/output` the acknowledgement, such as `{"version": 1, "id": 1}`. Each command's input, with its `key` and `base`, is in its Thing Description, `/document/` |
 | `cargo run -p tetera2-server -- --print-openapi` | the OpenAPI document; `--print-thing-descriptions`, every Thing's Description. Neither serves |
 | `cargo xtask contracts` | writes them again into [`contracts/`](contracts/README.md), the control plane's contract. The gate fails until they're the server's |
 | `cargo xtask gate` | every check, on the working tree: the lockfile, formatting, clippy without the test routes and with them, the tests, the contracts, cargo-deny. Run it before each commit |
@@ -77,6 +78,7 @@ Milestone 1, a core that starts:
 Milestone 2, a mesh on screen:
 
 - **C2.1:** the content store keeps blobs by their BLAKE3 handles, on disk in the data root and in memory. `GET /data/{hash}` serves a blob to a session that may read a document that refers to it, and answers any other session as if the core hadn't it. No session may read a document until documents come.
-- **C2.2:** the document, `tetera2-document`. One writer task applies transactions, all or none, each making the next version and a change in the protocol's operations. Readers share each version's snapshot, which never changes. Nothing serves it yet.
+- **C2.2:** the document, `tetera2-document`. One writer task applies transactions, all or none, each making the next version and a change in the protocol's operations. Readers share each version's snapshot, which never changes.
+- **C2.3:** clients change the document with commands, the `document` Thing's actions: `add_entity`, `remove_entity`, `set_transform` and `set_material`. Each is applied once, however often it's sent with its key, and acknowledged with the version it made. Past the writer's queue, a command is refused with `Busy`, unsent.
 
-Next in the plan: commands as the `document` Thing's actions (C2.3).
+Next in the plan: the journal and replay (C2.4).

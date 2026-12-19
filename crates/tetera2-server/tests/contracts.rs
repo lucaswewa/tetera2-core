@@ -48,7 +48,7 @@ fn the_printed_contracts_are_what_the_managed_server_serves() {
         &[("Host", "localhost:5000")],
     );
     let things: Vec<String> = descriptions.as_object().unwrap().keys().cloned().collect();
-    assert_eq!(things, ["system"]);
+    assert_eq!(things, ["document", "system"]);
     for thing in &things {
         for all in [&mut descriptions, &mut at_base] {
             all[thing].as_object_mut().unwrap().remove("id");

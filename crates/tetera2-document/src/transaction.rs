@@ -3,15 +3,22 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::{Change, Data, EntityId, Material, Snapshot, Transform, Version};
+use crate::{Change, Data, EntityId, Material, Operation, QUEUE, Transform, Version};
 
 /// A command's edits, which the writer applies in order, all or none.
+///
+/// A command is applied once: its session and id name it, and the writer answers it sent again
+/// as it answered it the first time ([`Applied::repeat`]), while it remembers it
+/// ([`crate::WINDOW`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transaction {
     /// The session that sent the command, which its change names.
     pub session: String,
-    /// The command's id, which its change carries.
+    /// The command's id, which its change carries: the session's idempotency key for it.
     pub command: String,
+    /// The version the command was based on: the latest the session had seen when it sent it.
+    /// The writer keeps it with the command, for C3.3 to refuse a stale one.
+    pub base: Version,
     /// What to do, in order. Each edit finds the entities as the edits before it left them.
     pub edits: Vec<Edit>,
 }
@@ -80,19 +87,33 @@ impl Edit {
     }
 }
 
-/// A transaction that the writer applied.
-#[derive(Debug)]
+/// A transaction that the writer applied: now, or before, when this answers a repeat. The
+/// snapshot of the version it made was published before the answer: [`crate::Document::snapshot`]
+/// gives it, or a later one.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Applied {
-    /// The snapshot it made. The writer published it before it answered.
-    pub snapshot: Arc<Snapshot>,
     /// What it did: the version it made, its session and command, and its operations.
-    pub change: Change,
+    pub change: Arc<Change>,
+    /// Whether this answers a repeat: the session had sent the command before, and the writer
+    /// applied it then. A repeat changes nothing, and its answer is the first's.
+    pub repeat: bool,
 }
 
 impl Applied {
     /// The version it made.
     pub fn version(&self) -> Version {
         self.change.version
+    }
+
+    /// The ids the document gave the entities it added, in order.
+    pub fn added(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.change
+            .operations
+            .iter()
+            .filter_map(|operation| match operation {
+                Operation::EntityAdded { entity } => Some(entity.id),
+                _ => None,
+            })
     }
 }
 
@@ -117,6 +138,15 @@ pub enum Refusal {
     },
     /// The document has given its last version, or its last entity's id: 2^53 − 1 of each.
     Exhausted,
+    /// The session has sent a command with this id before, with other edits or another base:
+    /// the one the writer applied, which made `version`.
+    Reused {
+        /// The version the first made.
+        version: Version,
+    },
+    /// The writer's queue is full ([`QUEUE`]): the transaction wasn't sent, so it can be sent
+    /// again as it is.
+    Busy,
     /// The writer has stopped, with the runtime it ran on.
     Stopped,
 }
@@ -137,6 +167,14 @@ impl fmt::Display for Refusal {
             Refusal::Exhausted => write!(
                 f,
                 "the document has given its last version or its last entity's id"
+            ),
+            Refusal::Reused { version } => write!(
+                f,
+                "the session has sent another command with this id, which made version {version}"
+            ),
+            Refusal::Busy => write!(
+                f,
+                "the document's writer has {QUEUE} transactions waiting, and takes no more now"
             ),
             Refusal::Stopped => write!(f, "the document's writer has stopped"),
         }

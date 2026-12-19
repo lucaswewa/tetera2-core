@@ -1,4 +1,402 @@
 {
+  "document": {
+    "id": "urn:uuid:4cbe7ab1-015e-5ed8-9492-07631d5e3b13",
+    "title": "Document",
+    "properties": {},
+    "actions": {
+      "add_entity": {
+        "description": "The document gives it its id, which the output carries. It has no data.",
+        "title": "Add an entity.",
+        "forms": [
+          {
+            "href": "/document/add_entity",
+            "op": [
+              "invokeaction"
+            ]
+          },
+          {
+            "href": "/action_invocations/{id}",
+            "op": [
+              "queryaction",
+              "cancelaction"
+            ]
+          }
+        ],
+        "uriVariables": {
+          "id": {
+            "title": "Invocation ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "input": {
+          "title": "add_entity_input",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "base": {
+              "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "kind": {
+              "description": "What it is, such as `mesh`: any text.",
+              "type": "string"
+            },
+            "transform": {
+              "description": "Where the entity is: a 4 × 4 matrix, column by column.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 16,
+              "minItems": 16
+            },
+            "material": {
+              "description": "How the entity looks.",
+              "type": "object",
+              "properties": {
+                "color": {
+                  "description": "Red, green and blue, in sRGB, each from 0 to 1.",
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "maxItems": 3,
+                  "minItems": 3
+                },
+                "opacity": {
+                  "description": "From 0, transparent, to 1, opaque.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "color",
+                "opacity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "key",
+            "base",
+            "kind",
+            "transform",
+            "material"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "description": "The acknowledgement of `add_entity`: the version it made, and the entity's id.",
+          "title": "add_entity_output",
+          "type": "object",
+          "properties": {
+            "version": {
+              "description": "The version of the document the command made: the command is done once the client has\napplied the change with this version.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "id": {
+              "description": "The id the document gave the entity.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "version",
+            "id"
+          ]
+        },
+        "synchronous": false
+      },
+      "remove_entity": {
+        "description": "Remove an entity.",
+        "title": "Remove an entity.",
+        "forms": [
+          {
+            "href": "/document/remove_entity",
+            "op": [
+              "invokeaction"
+            ]
+          },
+          {
+            "href": "/action_invocations/{id}",
+            "op": [
+              "queryaction",
+              "cancelaction"
+            ]
+          }
+        ],
+        "uriVariables": {
+          "id": {
+            "title": "Invocation ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "input": {
+          "title": "remove_entity_input",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "base": {
+              "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "id": {
+              "description": "The entity's id, as the document gave it.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "key",
+            "base",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "description": "A command's acknowledgement: the version of the document it made.",
+          "title": "remove_entity_output",
+          "type": "object",
+          "properties": {
+            "version": {
+              "description": "The version of the document the command made: the command is done once the client has\napplied the change with this version.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "synchronous": false
+      },
+      "set_material": {
+        "description": "Change how an entity looks: set its material.",
+        "title": "Change how an entity looks: set its material.",
+        "forms": [
+          {
+            "href": "/document/set_material",
+            "op": [
+              "invokeaction"
+            ]
+          },
+          {
+            "href": "/action_invocations/{id}",
+            "op": [
+              "queryaction",
+              "cancelaction"
+            ]
+          }
+        ],
+        "uriVariables": {
+          "id": {
+            "title": "Invocation ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "input": {
+          "title": "set_material_input",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "base": {
+              "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "id": {
+              "description": "The entity's id, as the document gave it.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "material": {
+              "description": "How the entity looks.",
+              "type": "object",
+              "properties": {
+                "color": {
+                  "description": "Red, green and blue, in sRGB, each from 0 to 1.",
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "maxItems": 3,
+                  "minItems": 3
+                },
+                "opacity": {
+                  "description": "From 0, transparent, to 1, opaque.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "color",
+                "opacity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "key",
+            "base",
+            "id",
+            "material"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "description": "A command's acknowledgement: the version of the document it made.",
+          "title": "set_material_output",
+          "type": "object",
+          "properties": {
+            "version": {
+              "description": "The version of the document the command made: the command is done once the client has\napplied the change with this version.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "synchronous": false
+      },
+      "set_transform": {
+        "description": "Move an entity: set its transform.",
+        "title": "Move an entity: set its transform.",
+        "forms": [
+          {
+            "href": "/document/set_transform",
+            "op": [
+              "invokeaction"
+            ]
+          },
+          {
+            "href": "/action_invocations/{id}",
+            "op": [
+              "queryaction",
+              "cancelaction"
+            ]
+          }
+        ],
+        "uriVariables": {
+          "id": {
+            "title": "Invocation ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "input": {
+          "title": "set_transform_input",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "base": {
+              "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "id": {
+              "description": "The entity's id, as the document gave it.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "transform": {
+              "description": "Where the entity is: a 4 × 4 matrix, column by column.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 16,
+              "minItems": 16
+            }
+          },
+          "required": [
+            "key",
+            "base",
+            "id",
+            "transform"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "description": "A command's acknowledgement: the version of the document it made.",
+          "title": "set_transform_output",
+          "type": "object",
+          "properties": {
+            "version": {
+              "description": "The version of the document the command made: the command is done once the client has\napplied the change with this version.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "synchronous": false
+      }
+    },
+    "description": "The document's entities, changed by commands.\n\nEach command has a key, such as a UUID: sent again with the same key, it's applied once, and\nanswered as it was the first time. Its output is the version of the document it made: the\ncommand is done once the client has applied the change with that version. A command whose\ninvocation ends with the error `Busy` changed nothing: send it again, with the same key.",
+    "forms": [
+      {
+        "href": "/document/actions",
+        "op": [
+          "queryallactions"
+        ]
+      }
+    ],
+    "base": "http://localhost:5000/",
+    "securityDefinitions": {
+      "bearer_sc": {
+        "description": "A bearer token (RFC 6750)",
+        "scheme": "bearer",
+        "in": "header",
+        "name": "Authorization",
+        "format": "opaque"
+      }
+    },
+    "security": "bearer_sc",
+    "@context": "https://www.w3.org/2022/wot/td/v1.1"
+  },
   "system": {
     "id": "urn:uuid:923d27b2-15a1-59a1-b38a-feacc4049217",
     "title": "System",

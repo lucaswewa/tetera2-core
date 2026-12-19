@@ -8,6 +8,7 @@ use std::time::Duration;
 use teta_wot::http::axum::middleware::from_fn_with_state;
 use teta_wot::server::{Cors, Hosts, Security, ThingServer};
 use tetera2_content::Store;
+use tetera2_document::Document;
 use tetera2_things::{API_VERSION, System};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -109,6 +110,9 @@ pub struct Options {
 ///    (`crate::testing`). teta-wot checks the token in front of them;
 /// 5. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
+///
+/// The `document` Thing's commands go to the document's writer, a task that it starts on the
+/// current Tokio runtime.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
     let mut builder = ThingServer::builder()
@@ -117,7 +121,9 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .shutdown_grace(options.grace)
         .hosts(options.hosts)
         .cors(Cors::origins([DESKTOP_ORIGIN]))
-        .thing("system", System::default());
+        .thing("system", System::default())
+        .thing("document", tetera2_things::Document::default())
+        .service(Arc::new(Document::start()));
     if let Some(token) = options.token {
         sessions.add(&token);
         // teta-wot checks requests with the authenticator, the sessions. Its `security` still

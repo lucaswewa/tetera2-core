@@ -15,15 +15,23 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - Any other session gets `404`, as for content the core hasn't, so that it can't learn by a hash what the core holds.
   - It's cached as immutable, `private`, with the handle as its `ETag`. `If-None-Match` gets `304`, after the read check.
   - A path that isn't 64 lowercase hex digits gets `400`.
-  - Documents come in C2.2: until then, no session may read any.
+  - No document refers to content yet, so no session may read any.
 - **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
 - **`--data-root <folder>`,** with either mode: where the core keeps its data. By default, `%LOCALAPPDATA%\tetera2\data\`.
 - **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
-- **The document,** `tetera2-document`: entities as tetera2-protocol has them, each with an id that the document gives it, from 1 and never twice; a kind; a transform in `f64`; a material; and its data's handles. Nothing serves it yet: commands come in C2.3.
+- **The document,** `tetera2-document`: entities as tetera2-protocol has them, each with an id that the document gives it, from 1 and never twice; a kind; a transform in `f64`; a material; and its data's handles. Clients change it with commands, below.
   - **A transaction** is a command's edits, applied in order, all or none. Each one applied makes the next version, and a change in the protocol's operations.
   - **A refused transaction changes nothing.** It's refused if it has no edits, if an edit names an entity that the document hasn't, or if it holds a number that JSON can't carry.
   - **One writer task** applies transactions in the order they come. It publishes each version's snapshot before it answers, so a version that's been acknowledged can already be read.
   - **A snapshot never changes,** and its readers share it. Each entity is in an `Arc` of its own, so a version copies only the entities that its transaction changes.
+- **Commands,** the `document` Thing's actions ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decisions 2 and 6): `add_entity`, `remove_entity`, `set_transform` and `set_material`, each a transaction of one edit. Each one's input is a JSON Schema in its Thing Description, which teta-wot checks before the command is sent: an input it doesn't allow gets `422`.
+  - **Each command has a key,** from 1 to 128 characters, such as a UUID: its id, which its change carries. The writer remembers the last 10,000 commands it applied, by session and key. Sent again with its key, a command is answered as it was the first time, and makes no version; the key sent again with another command is refused.
+  - **Each says the version it was based on,** which the writer keeps with it. Stale commands are refused from C3.3.
+  - **The acknowledgement is the version the command made,** its invocation's output: `{"version"}`, and for `add_entity` also the entity's `id`.
+  - **The writer's queue holds 256 transactions.** Past it, a command isn't sent, and its invocation ends with the error `Busy`. It changed nothing, so it can be sent again with its key.
+  - **A refused command changes nothing,** and its invocation ends with the document's reason, such as an entity the document hasn't.
+  - **A command is its session's:** managed, the desktop app's; with `--listen`, every client's is one session, `anonymous`.
+  - **The contracts** have the `document` Thing's Description, and its four commands' routes in the OpenAPI document.
 
 ## [0.1.0] - 2026-12-19
 
