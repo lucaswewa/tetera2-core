@@ -1,0 +1,7 @@
+[toolchain]
+# tetera2's toolchain, which every repository shares (tetera2's ADR-0003, decision 9). On Windows
+# it is the MSVC one: rustup's default host must be `x86_64-pc-windows-msvc` (README.md, Setting
+# up).
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

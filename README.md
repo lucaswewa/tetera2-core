@@ -1,1 +1,57 @@
 # tetera2-core
+
+The headless core of [tetera2](https://github.com/lucaswewa/tetera2), an experiment in architecture for scientific software with CAD-style interaction: the document, the journal, the graph engine, compute, jobs and storage, served over HTTP and WebSocket by [teta-wot](https://github.com/lucaswewa/teta-wot).
+
+It publishes the server, `tetera2-server.exe`, which tetera2's desktop app starts as its sidecar and its server bundle runs on the network. tetera2 uses its releases, and never compiles it ([ADR-0003](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0003-repositories-pins-and-deliverables.md)). The architecture, its decisions and this repository's plan are in tetera2's [`docs/`](https://github.com/lucaswewa/tetera2/tree/main/docs).
+
+## The crates
+
+Layered: each depends only on those below it, and the server is the only binary. Only the server exists so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
+
+| Crate | Holds | From |
+|---|---|---|
+| `tetera2-server` | the binary: the command line, `--managed`, `--web-root`, the routes of its own | C0.1 |
+| `tetera2-things` | the teta-wot Things: `system`, `document`, `jobs`, later the devices' clients | C1.2 |
+| `tetera2-graph` | the graph engine: operations, ports, parameters, recomputation | C5.1 |
+| `tetera2-io` | the file formats, to and from the document | C2.8 |
+| `tetera2-compute` | the algorithms, on rayon | C3.1 |
+| `tetera2-document` | entities, snapshots, versions, transactions, the journal, sessions and undo | C2.2 |
+| `tetera2-content` | the content store: BLAKE3 handles, memory and disk, references, garbage collection | C2.1 |
+
+## What's here
+
+```
+crates/tetera2-server/  the server binary
+deny.toml               cargo-deny's checks: the licences allowed, advisories, the sources of crates
+CLAUDE.md               the rules for working here: delivering a change, dependencies, tests, checks
+```
+
+## Setting up
+
+Windows 11 on x86_64 only (CLAUDE.md).
+
+1. **Visual Studio 2022's C++ build tools**, with the Windows SDK: Rust's MSVC toolchain links with them.
+2. **Rust through rustup, on the MSVC host.** The repository pins its toolchain (`rust-toolchain.toml`), tetera2's, but a toolchain file can't name a host, so rustup's default host decides it:
+
+   ```powershell
+   rustup set default-host x86_64-pc-windows-msvc
+   ```
+
+3. **cargo-deny,** which the checks run:
+
+   ```powershell
+   cargo install cargo-deny --version 0.20.2 --locked
+   ```
+
+## Working on it
+
+| | |
+|---|---|
+| `cargo run -p tetera2-server -- --version` | the server's version |
+| `cargo test --workspace` | the tests |
+
+CLAUDE.md lists the checks to run before each commit.
+
+## Status
+
+A scaffold: the workspace and its rules (C0.1). The server only prints its version. Local CI and releases come next, in C0.2, then the managed mode in C1.1.
