@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// A token, in its file, which is removed when this is dropped.
-#[derive(Debug)]
 pub struct Token {
     path: PathBuf,
+    secret: String,
 }
 
 impl Token {
@@ -46,8 +46,11 @@ impl Token {
             .open(&path)
             .map_err(failed)?;
         // From here on, a failure removes the file.
-        let token = Token { path };
-        file.write_all(secret()?.as_bytes()).map_err(failed)?;
+        let token = Token {
+            path,
+            secret: secret()?,
+        };
+        file.write_all(token.secret.as_bytes()).map_err(failed)?;
         file.sync_all().map_err(failed)?;
         Ok(token)
     }
@@ -55,6 +58,20 @@ impl Token {
     /// The file's absolute path.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The token itself, as the file holds it.
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+}
+
+impl std::fmt::Debug for Token {
+    /// The path only: the secret stays out of the logs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Token")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
     }
 }
 
@@ -215,7 +232,9 @@ mod tests {
             path.file_name().unwrap().to_string_lossy(),
             format!("core-{}.token", std::process::id())
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap().len(), 64);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), token.secret());
+        assert_eq!(token.secret().len(), 64);
+        assert!(!format!("{token:?}").contains(token.secret()));
         drop(token);
         assert!(!path.exists());
         std::fs::remove_dir_all(&dir).unwrap();

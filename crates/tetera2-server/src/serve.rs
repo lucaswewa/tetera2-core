@@ -5,11 +5,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use teta_wot::server::ThingServer;
+use teta_wot::http::axum::middleware::from_fn_with_state;
+use teta_wot::server::{Security, ThingServer};
+use tetera2_things::System;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
 use crate::VERSION;
+use crate::web_root::{self, WebRoot};
 
 /// The exit code that asks a supervisor to start the server again (tetera2's ADR-0004):
 /// `EX_TEMPFAIL`.
@@ -67,12 +70,35 @@ impl Restart {
     }
 }
 
-/// The core's server, which waits `grace` for requests in progress when it stops. It has no
-/// Things yet: the `system` Thing comes next.
-pub fn server(grace: Duration) -> Result<ThingServer, String> {
-    ThingServer::builder()
+/// What the server is built with.
+pub struct Options {
+    /// How long it waits for requests in progress when it stops.
+    pub grace: Duration,
+    /// The token that every interaction needs, as a bearer token. Without one, none is asked
+    /// for.
+    pub token: Option<String>,
+    /// A folder served at `/`.
+    pub web_root: Option<WebRoot>,
+}
+
+/// The core's server: its Things, and around them, outermost first,
+///
+/// 1. teta-wot's CORS, around everything, which answers preflights itself;
+/// 2. the web root, if there is one, for what the Things don't find ([`web_root`]);
+/// 3. the Things, which check the token route by route. Their descriptions, the directory and
+///    the API's docs stay public, so that clients can learn what to send.
+pub fn server(options: Options) -> Result<ThingServer, String> {
+    let mut builder = ThingServer::builder()
         .api_info("tetera2-core", VERSION)
-        .shutdown_grace(grace)
+        .shutdown_grace(options.grace)
+        .thing("system", System::default());
+    if let Some(token) = options.token {
+        builder = builder.security(Security::bearer(token));
+    }
+    if let Some(root) = options.web_root {
+        builder = builder.layer(from_fn_with_state(Arc::new(root), web_root::serve));
+    }
+    builder
         .build()
         .map_err(|e| format!("can't build the server: {e}"))
 }
@@ -111,10 +137,18 @@ mod tests {
         TcpListener::bind("127.0.0.1:0").await.unwrap()
     }
 
+    fn server() -> ThingServer {
+        super::server(Options {
+            grace: Duration::from_secs(1),
+            token: None,
+            web_root: None,
+        })
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn stopping_as_asked_exits_with_0() {
-        let server = server(Duration::from_secs(1)).unwrap();
-        let stopped = serve(server, loopback().await, async {}, Restart::default()).await;
+        let stopped = serve(server(), loopback().await, async {}, Restart::default()).await;
         assert_eq!(stopped, Ok(Stopped::Asked));
         assert_eq!(Stopped::Asked.code(), 0);
     }
@@ -123,7 +157,7 @@ mod tests {
     async fn a_restart_exits_with_75() {
         let restart = Restart::default();
         let serving = tokio::spawn(serve(
-            server(Duration::from_secs(1)).unwrap(),
+            server(),
             loopback().await,
             std::future::pending(),
             restart.clone(),

@@ -1,7 +1,8 @@
 //! The managed mode: the server as tetera2's desktop app's sidecar, by the contract of tetera2's
 //! ADR-0004.
 //!
-//! 1. It writes a fresh token ([`crate::token`]).
+//! 1. It writes a fresh token ([`crate::token`]), which every interaction then needs, as a
+//!    bearer token.
 //! 2. It listens on 127.0.0.1, on a port the system picks.
 //! 3. It writes one line on stdout, its ready line, and nothing else there:
 //!    `{"ready": true, "version": "<v>", "port": <port>, "pid": <pid>, "token": "<path>"}`.
@@ -19,21 +20,26 @@ use teta_wot::server::shutdown_signal;
 use tokio::net::TcpListener;
 
 use crate::VERSION;
-use crate::serve::{self, Restart, Stopped};
+use crate::serve::{self, Options, Restart, Stopped};
 use crate::token::{self, Token};
+use crate::web_root::WebRoot;
 
 /// How long the server waits for requests in progress when it stops: less than the 5 seconds
 /// after which the shell kills it.
 pub const GRACE: Duration = Duration::from_secs(3);
 
-/// Runs the server as the desktop app's sidecar.
-pub async fn run(restart: Restart) -> Result<Stopped, String> {
+/// Runs the server as the desktop app's sidecar, with `web_root` served at `/` if there is one.
+pub async fn run(restart: Restart, web_root: Option<WebRoot>) -> Result<Stopped, String> {
     let token = Token::write(&token::folder()?)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|e| format!("can't listen on 127.0.0.1: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let server = serve::server(GRACE)?;
+    let server = serve::server(Options {
+        grace: GRACE,
+        token: Some(token.secret().to_owned()),
+        web_root,
+    })?;
 
     let line = ready_line(port, std::process::id(), token.path())?;
     let mut stdout = std::io::stdout().lock();
