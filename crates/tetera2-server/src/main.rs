@@ -4,7 +4,8 @@
 //! - **managed** (`--managed`), as tetera2's desktop app's sidecar, by the contract of tetera2's
 //!   ADR-0004 ([`managed`]);
 //! - **on the network** (`--listen <address>`), until Ctrl-C. It asks for no token yet: tetera2's
-//!   sessions will (C8.1).
+//!   sessions will (C8.1). It answers requests that name loopback, the address, or a name given
+//!   with `--allow-host` ([`hosts`]).
 //!
 //! Either way it serves the `system` Thing, from `tetera2-things`, and with `--web-root <folder>`, that
 //! folder at `/` ([`web_root`]).
@@ -23,6 +24,7 @@
 //! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder |
 
 mod contracts;
+mod hosts;
 mod managed;
 mod serve;
 mod token;
@@ -63,6 +65,17 @@ struct Cli {
     /// Serve on this address, such as 127.0.0.1:5000, until Ctrl-C.
     #[arg(long, value_name = "ADDRESS")]
     listen: Option<SocketAddr>,
+    /// With --listen, also answer requests that name this host, such as lab-pc.local or
+    /// lab-pc.local:5000: a name clients use for this computer. Loopback's names, and the address
+    /// listened on, are always answered; any other gets 421.
+    #[arg(
+        long,
+        value_name = "NAME",
+        value_parser = hosts::name,
+        // `requires = "listen"` would give way to the modes' conflicts.
+        conflicts_with_all = ["managed", "print_openapi", "print_thing_descriptions"]
+    )]
+    allow_host: Vec<String>,
     /// Serve this folder's files at /, such as the server bundle's web\, for what the Things
     /// don't answer.
     #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
@@ -92,7 +105,7 @@ async fn main() -> ExitCode {
     let stopped = match cli.web_root.as_deref().map(WebRoot::new).transpose() {
         Err(why) => Err(why),
         Ok(web_root) => match cli.listen {
-            Some(address) => listen(address, web_root, restart).await,
+            Some(address) => listen(address, &cli.allow_host, web_root, restart).await,
             None => managed::run(restart, web_root).await,
         },
     };
@@ -127,6 +140,7 @@ fn print(contract: Result<String, String>) -> ExitCode {
 /// Serves on `address` until Ctrl-C, saying where on stdout.
 async fn listen(
     address: SocketAddr,
+    allowed: &[String],
     web_root: Option<WebRoot>,
     restart: Restart,
 ) -> Result<Stopped, String> {
@@ -138,7 +152,14 @@ async fn listen(
         grace: DEFAULT_SHUTDOWN_GRACE,
         token: None,
         web_root,
+        hosts: hosts::for_address(address.ip(), allowed),
     })?;
+    if address.ip().is_unspecified() && allowed.is_empty() {
+        tracing::warn!(
+            "on {bound}, only requests that name localhost, 127.0.0.1 or [::1] are answered: \
+             --allow-host <name> for each name clients use for this computer"
+        );
+    }
     println!("tetera2-server {VERSION} serving on http://{bound}/");
     serve::serve(server, listener, shutdown_signal(), restart).await
 }
@@ -187,6 +208,28 @@ mod tests {
         assert_eq!(cli.web_root, Some(PathBuf::from("web")));
         assert!(parse(&["--managed", "--web-root", "web"]).is_ok());
         assert!(parse(&["--web-root", "web"]).is_err(), "it isn't a mode");
+    }
+
+    #[test]
+    fn hosts_are_allowed_with_listen_only() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["tetera2-server"], args].concat());
+        let cli = parse(&[
+            "--listen",
+            "0.0.0.0:5000",
+            "--allow-host",
+            "lab-pc.local",
+            "--allow-host",
+            "lab-pc.local:5000",
+        ])
+        .unwrap();
+        assert_eq!(cli.allow_host, ["lab-pc.local", "lab-pc.local:5000"]);
+        assert!(parse(&["--managed", "--allow-host", "lab-pc.local"]).is_err());
+        assert!(parse(&["--print-openapi", "--allow-host", "lab-pc.local"]).is_err());
+        assert!(
+            parse(&["--allow-host", "lab-pc.local"]).is_err(),
+            "it isn't a mode"
+        );
+        assert!(parse(&["--listen", "0.0.0.0:5000", "--allow-host", "http://lab-pc"]).is_err());
     }
 
     #[test]

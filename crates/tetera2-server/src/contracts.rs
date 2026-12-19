@@ -14,10 +14,10 @@
 use std::time::Duration;
 
 use serde_json::{Map, Value};
-use teta_wot::server::{HttpOptions, Security, openapi, thing_description};
+use teta_wot::server::{Cors, Hosts, HttpOptions, Security, openapi, thing_description};
 use tetera2_things::API_VERSION;
 
-use crate::serve::{self, API_TITLE, Options};
+use crate::serve::{self, API_TITLE, DESKTOP_ORIGIN, Options};
 
 /// Where the Thing Descriptions say the server is: a placeholder, which a client replaces with
 /// where it found the core.
@@ -55,6 +55,7 @@ fn things() -> Result<teta_wot::server::ThingServer, String> {
         grace: Duration::ZERO,
         token: None,
         web_root: None,
+        hosts: Hosts::loopback(),
     })
 }
 
@@ -65,6 +66,8 @@ fn options() -> HttpOptions {
         api_version: API_VERSION.to_owned(),
         server_id: SERVER_ID.to_owned(),
         security: Some(Security::bearer("")),
+        cors: Cors::origins([DESKTOP_ORIGIN]),
+        hosts: Hosts::loopback(),
         ..HttpOptions::default()
     }
 }

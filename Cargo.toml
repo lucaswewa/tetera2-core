@@ -13,7 +13,7 @@ publish = false
 # Versions at least two weeks old when they were chosen (CLAUDE.md, Dependencies).
 [workspace.dependencies]
 # By tag (tetera2's ADR-0003, decision 9).
-teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.2.0" }
+teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.3.0" }
 
 tetera2-things = { path = "crates/tetera2-things" }
 
