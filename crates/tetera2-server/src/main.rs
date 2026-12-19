@@ -9,6 +9,9 @@
 //! Either way it serves the `system` Thing, from `tetera2-things`, and with `--web-root <folder>`, that
 //! folder at `/` ([`web_root`]).
 //!
+//! It can also print the control plane's contract and exit, serving nothing ([`contracts`]):
+//! `--print-openapi` and `--print-thing-descriptions`.
+//!
 //! Its logs go to stderr, so that stdout carries nothing but what it's told to print: the ready
 //! line when managed.
 //!
@@ -19,12 +22,13 @@
 //! | 2 | The command line is wrong |
 //! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder |
 
+mod contracts;
 mod managed;
 mod serve;
 mod token;
 mod web_root;
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -45,7 +49,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The command line.
 #[derive(Debug, Parser)]
 #[command(version, about = "The tetera2 core's server.")]
-#[command(group(ArgGroup::new("mode").required(true).args(["managed", "listen"])))]
+#[command(group(
+    ArgGroup::new("mode")
+        .required(true)
+        .args(["managed", "listen", "print_openapi", "print_thing_descriptions"])
+))]
 struct Cli {
     /// Run as the desktop app's sidecar: on 127.0.0.1, on a port of its choosing, with a JSON
     /// ready line on stdout and a fresh token in %LOCALAPPDATA%\tetera2\tokens\, which every
@@ -57,8 +65,14 @@ struct Cli {
     listen: Option<SocketAddr>,
     /// Serve this folder's files at /, such as the server bundle's web\, for what the Things
     /// don't answer.
-    #[arg(long, value_name = "FOLDER")]
+    #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
     web_root: Option<PathBuf>,
+    /// Print the OpenAPI document, the contract's openapi.json, and exit.
+    #[arg(long)]
+    print_openapi: bool,
+    /// Print every Thing's Description, the contract's thing-descriptions.json, and exit.
+    #[arg(long)]
+    print_thing_descriptions: bool,
 }
 
 #[tokio::main]
@@ -67,6 +81,12 @@ async fn main() -> ExitCode {
     if let Err(why) = logs() {
         eprintln!("tetera2-server: can't start the logs: {why}");
         return ExitCode::FAILURE;
+    }
+    if cli.print_openapi {
+        return print(contracts::openapi_json());
+    }
+    if cli.print_thing_descriptions {
+        return print(contracts::thing_descriptions_json());
     }
     let restart = Restart::default();
     let stopped = match cli.web_root.as_deref().map(WebRoot::new).transpose() {
@@ -80,6 +100,24 @@ async fn main() -> ExitCode {
         Ok(stopped) => ExitCode::from(stopped.code()),
         Err(why) => {
             tracing::error!("{why}");
+            eprintln!("tetera2-server: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints a contract on stdout: 0 when it's written, 1 otherwise.
+fn print(contract: Result<String, String>) -> ExitCode {
+    let printed = contract.and_then(|json| {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(json.as_bytes())
+            .and_then(|()| stdout.flush())
+            .map_err(|e| format!("can't print it: {e}"))
+    });
+    match printed {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
             eprintln!("tetera2-server: {why}");
             ExitCode::FAILURE
         }
@@ -149,5 +187,19 @@ mod tests {
         assert_eq!(cli.web_root, Some(PathBuf::from("web")));
         assert!(parse(&["--managed", "--web-root", "web"]).is_ok());
         assert!(parse(&["--web-root", "web"]).is_err(), "it isn't a mode");
+    }
+
+    #[test]
+    fn printing_a_contract_is_a_mode_of_its_own() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["tetera2-server"], args].concat());
+        assert!(parse(&["--print-openapi"]).unwrap().print_openapi);
+        assert!(
+            parse(&["--print-thing-descriptions"])
+                .unwrap()
+                .print_thing_descriptions
+        );
+        assert!(parse(&["--print-openapi", "--print-thing-descriptions"]).is_err());
+        assert!(parse(&["--print-openapi", "--managed"]).is_err());
+        assert!(parse(&["--print-openapi", "--web-root", "web"]).is_err());
     }
 }

@@ -2,7 +2,8 @@
 //!
 //! On a fresh clone of the tag, the tag's own xtask checks that the tag names the workspace's
 //! version, runs every check as `ci` does, and, only if all of that passed, builds the server in
-//! release mode, zips it under the name tetera2's ADR-0003 gives it, and writes `SHA256SUMS`.
+//! release mode, zips it under the name tetera2's ADR-0003 gives it, writes its contracts
+//! beside the zip as that build prints them, and writes `SHA256SUMS`.
 //! They are copied to `dist/<tag>/`. Publishing them is the owner's: pushing the tag and making
 //! the GitHub release.
 
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::ci::{self, Job, Source};
+use crate::contracts;
 use crate::exec;
 use crate::gate;
 use crate::steps::Step;
@@ -18,6 +20,7 @@ use crate::sums;
 const TAG: &str = "the tag names the workspace's version";
 const BUILD: &str = "build: the server, in release mode";
 const ZIP: &str = "zip: the server";
+const CONTRACTS: &str = "contracts: openapi.json and thing-descriptions.json";
 const SUMS: &str = "checksums: SHA256SUMS";
 
 /// The platform the server is built for, in its zip's name.
@@ -100,8 +103,20 @@ pub fn in_clone(root: &Path, out: &Path, tag: &str) -> Result<(), String> {
         })
         .needing(BUILD),
     );
+    let (contracts_root, contracts_dist) = (root.to_owned(), root.join("dist"));
+    steps.push(
+        Step::check(CONTRACTS, move || {
+            let exe = target_dir(&contracts_root).join("release").join(EXE);
+            contracts::write(&contracts_dist, |flag| contracts::printed_by(&exe, flag))
+        })
+        .needing(BUILD),
+    );
     let dist = root.join("dist");
-    steps.push(Step::check(SUMS, move || write_sums(&dist)).needing(ZIP));
+    steps.push(
+        Step::check(SUMS, move || write_sums(&dist))
+            .needing(ZIP)
+            .needing(CONTRACTS),
+    );
     ci::record(steps, out)
 }
 

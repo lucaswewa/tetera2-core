@@ -1,0 +1,45 @@
+{
+  "system": {
+    "id": "urn:uuid:923d27b2-15a1-59a1-b38a-feacc4049217",
+    "title": "System",
+    "properties": {
+      "api_version": {
+        "description": "The version of the core's API, such as \"0.1.0\". It changes only when the API does.",
+        "title": "The version of the core's API, such as \"0.1.0\". It changes only when the API does.",
+        "writeOnly": false,
+        "readOnly": true,
+        "type": "string",
+        "forms": [
+          {
+            "href": "/system/api_version",
+            "op": [
+              "readproperty"
+            ]
+          }
+        ]
+      }
+    },
+    "actions": {},
+    "description": "The core as a whole.",
+    "forms": [
+      {
+        "href": "/system/properties",
+        "op": [
+          "readallproperties"
+        ]
+      }
+    ],
+    "base": "http://localhost:5000/",
+    "securityDefinitions": {
+      "bearer_sc": {
+        "description": "A bearer token (RFC 6750)",
+        "scheme": "bearer",
+        "in": "header",
+        "name": "Authorization",
+        "format": "opaque"
+      }
+    },
+    "security": "bearer_sc",
+    "@context": "https://www.w3.org/2022/wot/td/v1.1"
+  }
+}
