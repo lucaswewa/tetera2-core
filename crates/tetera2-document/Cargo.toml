@@ -1,0 +1,18 @@
+[package]
+name = "tetera2-document"
+description = "The tetera2 core's document: entities, changed only by one writer in transactions, read as immutable snapshots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+tetera2-protocol.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
