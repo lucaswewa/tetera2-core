@@ -3,7 +3,8 @@
 //!
 //! 1. It writes a fresh token ([`crate::token`]), which every interaction then needs, as a
 //!    bearer token.
-//! 2. It listens on 127.0.0.1, on a port the system picks.
+//! 2. It listens on 127.0.0.1, on a port the system picks, and answers only requests that name
+//!    loopback in their `Host` ([`crate::hosts`]).
 //! 3. It writes one line on stdout, its ready line, and nothing else there:
 //!    `{"ready": true, "version": "<v>", "port": <port>, "pid": <pid>, "token": "<path>"}`.
 //! 4. It serves until its stdin closes, Ctrl-C, or a restart is asked for. The shell holds stdin
@@ -16,7 +17,7 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
 
-use teta_wot::server::shutdown_signal;
+use teta_wot::server::{Hosts, shutdown_signal};
 use tokio::net::TcpListener;
 
 use crate::VERSION;
@@ -39,6 +40,7 @@ pub async fn run(restart: Restart, web_root: Option<WebRoot>) -> Result<Stopped,
         grace: GRACE,
         token: Some(token.secret().to_owned()),
         web_root,
+        hosts: Hosts::loopback(),
     })?;
 
     let line = ready_line(port, std::process::id(), token.path())?;

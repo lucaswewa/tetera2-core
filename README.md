@@ -49,7 +49,7 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | | |
 |---|---|
 | `cargo run -p tetera2-server -- --managed` | the server as the desktop app's sidecar (tetera2's [ADR-0004](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0004-the-desktop-shell-and-the-core-sidecar.md)): on 127.0.0.1, on a port of its choosing, with a JSON ready line on stdout and a fresh token in `%LOCALAPPDATA%\tetera2\tokens\`, which every interaction needs as a bearer token. Closing its stdin (Ctrl+Z, then Enter) stops it |
-| `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C. It asks for no token yet |
+| `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C. It asks for no token yet. It answers requests that name loopback or the address; `--allow-host lab-pc.local`, once for each, adds the names clients use on a network |
 | `--web-root <folder>`, with either | that folder's files at `/`, such as tetera2's browser build (`web\dist\browser`), for what the Things don't answer |
 | `cargo run -p tetera2-server -- --print-openapi` | the OpenAPI document; `--print-thing-descriptions`, every Thing's Description. Neither serves |
 | `cargo xtask contracts` | writes them again into [`contracts/`](contracts/README.md), the control plane's contract. The gate fails until they're the server's |
@@ -59,4 +59,10 @@ Windows 11 on x86_64 only (CLAUDE.md).
 
 ## Status
 
-Milestone 1, a core that starts. The server runs managed, as the desktop app's sidecar, or on an address of its own (C1.1). It serves the `system` Thing, whose `api_version` tetera2's UI checks; managed, it requires the token; and it serves a web root (C1.2a). It writes its own contracts, the OpenAPI document and the Thing Descriptions, which are committed and checked by the gate (C1.3). CORS for the desktop page's origin only, and refusing an unexpected `Host`, wait for teta-wot v0.3.0 (C1.2b).
+Milestone 1, a core that starts.
+
+- **C1.1:** the server runs managed, as the desktop app's sidecar, or on an address of its own.
+- **C1.2:** it serves the `system` Thing, whose `api_version` tetera2's UI checks. Managed, it requires the token. It serves a web root. Only the desktop app's page and its own may use it from a browser, and it answers only requests that name it, against DNS rebinding.
+- **C1.3:** it writes its own contracts, the OpenAPI document and the Thing Descriptions. They're committed, and the gate checks them.
+
+The first release, 0.1.0, comes next (C1.4).

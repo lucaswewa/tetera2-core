@@ -1118,8 +1118,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "teta-wot-core",
  "teta-wot-http",
@@ -1130,8 +1130,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot-core"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1153,8 +1153,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot-http"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "axum",
  "bytes",
@@ -1177,8 +1177,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot-macros"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1187,8 +1187,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot-server"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "axum",
  "bytes",
@@ -1207,8 +1207,8 @@ dependencies = [
 
 [[package]]
 name = "teta-wot-td"
-version = "0.2.0"
-source = "git+https://github.com/lucaswewa/teta-wot?tag=v0.2.0#338336fb3f138c1ec139d8fccfca9338f3826ddd"
+version = "0.3.0"
+source = "git+https://github.com/lucaswewa/teta-wot?rev=04c43761e6cd19f598a5b568fa77dcbaeb4968ac#04c43761e6cd19f598a5b568fa77dcbaeb4968ac"
 dependencies = [
  "indexmap",
  "schemars",

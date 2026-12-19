@@ -12,8 +12,9 @@ publish = false
 
 # Versions at least two weeks old when they were chosen (CLAUDE.md, Dependencies).
 [workspace.dependencies]
-# By tag (tetera2's ADR-0003, decision 9).
-teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.2.0" }
+# By tag (tetera2's ADR-0003, decision 9). Until v0.3.0 is tagged: U09's commit, which it will
+# be, for C1.2b's draft.
+teta-wot = { git = "https://github.com/lucaswewa/teta-wot", rev = "04c43761e6cd19f598a5b568fa77dcbaeb4968ac" }
 
 tetera2-things = { path = "crates/tetera2-things" }
 

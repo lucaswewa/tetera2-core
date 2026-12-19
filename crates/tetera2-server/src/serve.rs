@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use teta_wot::http::axum::middleware::from_fn_with_state;
-use teta_wot::server::{Security, ThingServer};
+use teta_wot::server::{Cors, Hosts, Security, ThingServer};
 use tetera2_things::{API_VERSION, System};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -72,6 +72,10 @@ impl Restart {
 /// The API's title, in the OpenAPI document and the API's docs pages.
 pub const API_TITLE: &str = "tetera2-core";
 
+/// The desktop app's page (tetera2's ADR-0004): the one origin whose pages may use the server
+/// from a browser, besides the server's own.
+pub const DESKTOP_ORIGIN: &str = "http://tauri.localhost";
+
 /// What the server is built with.
 pub struct Options {
     /// How long it waits for requests in progress when it stops.
@@ -81,19 +85,28 @@ pub struct Options {
     pub token: Option<String>,
     /// A folder served at `/`.
     pub web_root: Option<WebRoot>,
+    /// The names a request's `Host` may give ([`crate::hosts`]).
+    pub hosts: Hosts,
 }
 
 /// The core's server: its Things, and around them, outermost first,
 ///
-/// 1. teta-wot's CORS, around everything, which answers preflights itself;
-/// 2. the web root, if there is one, for what the Things don't find ([`web_root`]);
-/// 3. the Things, which check the token route by route. Their descriptions, the directory and
+/// 1. teta-wot's `Host` check: a request that names another host than the server's is refused
+///    with 421, whatever it asks for ([`crate::hosts`]);
+/// 2. teta-wot's CORS, for [`DESKTOP_ORIGIN`] and the server's own pages only. It answers their
+///    preflights itself. Another origin's preflight is refused with 400, and its other requests
+///    with 403, so that a page can't even send what it couldn't read. A request without an
+///    `Origin`, from a program rather than a page, passes;
+/// 3. the web root, if there is one, for what the Things don't find ([`web_root`]);
+/// 4. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let mut builder = ThingServer::builder()
         // The API's version, not the release's: the contracts change only when the API does.
         .api_info(API_TITLE, API_VERSION)
         .shutdown_grace(options.grace)
+        .hosts(options.hosts)
+        .cors(Cors::origins([DESKTOP_ORIGIN]))
         .thing("system", System::default());
     if let Some(token) = options.token {
         builder = builder.security(Security::bearer(token));
@@ -145,6 +158,7 @@ mod tests {
             grace: Duration::from_secs(1),
             token: None,
             web_root: None,
+            hosts: Hosts::loopback(),
         })
         .unwrap()
     }
