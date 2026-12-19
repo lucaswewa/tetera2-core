@@ -27,8 +27,8 @@ pub use tetera2_protocol::Handle;
 use disk::Disk;
 use memory::Memory;
 
-/// A document, as the store knows it: by the number that tetera2-document gives it (C2.2). The
-/// store only compares them, to know which documents refer to a blob.
+/// A document, as the store knows it: by the number the core gives it. The store only compares
+/// them, to know which documents refer to a blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DocumentId(pub u64);
 
