@@ -165,7 +165,10 @@ pub struct Answer {
     pub status: String,
     /// Its headers, names in lower case.
     pub headers: Vec<(String, String)>,
+    /// Its body, as text: bytes that aren't UTF-8 are replaced.
     pub body: String,
+    /// Its body, as it came.
+    pub bytes: Vec<u8>,
 }
 
 impl Answer {
@@ -181,6 +184,11 @@ impl Answer {
 /// `method path` on `127.0.0.1:port` over HTTP/1.1, with `headers`, and `Host: 127.0.0.1:port`
 /// unless they name another.
 pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)]) -> Answer {
+    send(port, method, path, headers, b"")
+}
+
+/// [`request`], with `body`.
+pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Answer {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -195,14 +203,20 @@ pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)]) ->
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
-    if method == "POST" {
-        head.push_str("Content-Length: 0\r\n");
+    if method == "POST" || !body.is_empty() {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes()).unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
-    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    stream.write_all(body).unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let split = response
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or(response.len());
+    let head = String::from_utf8_lossy(&response[..split]).into_owned();
+    let received = response.get(split + 4..).unwrap_or_default();
     let mut lines = head.lines();
     let status = lines.next().unwrap_or_default().to_owned();
     let headers: Vec<(String, String)> = lines
@@ -212,27 +226,30 @@ pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)]) ->
     let chunked = headers
         .iter()
         .any(|(n, v)| n == "transfer-encoding" && v.eq_ignore_ascii_case("chunked"));
-    let body = if chunked {
-        dechunked(body)
+    let bytes = if chunked {
+        dechunked(received)
     } else {
-        body.to_owned()
+        received.to_owned()
     };
     Answer {
         status,
         headers,
-        body,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+        bytes,
     }
 }
 
 /// A chunked body's chunks, joined.
-fn dechunked(mut body: &str) -> String {
-    let mut joined = String::new();
-    while let Some((size, rest)) = body.split_once("\r\n") {
+fn dechunked(mut body: &[u8]) -> Vec<u8> {
+    let mut joined = Vec::new();
+    while let Some(end) = body.windows(2).position(|w| w == b"\r\n") {
+        let size = std::str::from_utf8(&body[..end]).expect("a chunk's size");
         let size = usize::from_str_radix(size.trim(), 16).expect("a chunk's size");
         if size == 0 {
             break;
         }
-        joined.push_str(&rest[..size]);
+        let rest = &body[end + 2..];
+        joined.extend_from_slice(&rest[..size]);
         body = &rest[size + 2..];
     }
     joined

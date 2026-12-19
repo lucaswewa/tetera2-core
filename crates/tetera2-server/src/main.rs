@@ -7,8 +7,10 @@
 //!   sessions will (C8.1). It answers requests that name loopback, the address, or a name given
 //!   with `--allow-host` ([`hosts`]).
 //!
-//! Either way it serves the `system` Thing, from `tetera2-things`, and with `--web-root <folder>`, that
-//! folder at `/` ([`web_root`]).
+//! Either way it serves the `system` Thing, from `tetera2-things`; the content store's blobs at
+//! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]); and with
+//! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store is in the data
+//! root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>` says where.
 //!
 //! It can also print the control plane's contract and exit, serving nothing ([`contracts`]):
 //! `--print-openapi` and `--print-thing-descriptions`.
@@ -21,12 +23,19 @@
 //! | 0 | It stopped as it was asked to |
 //! | 75 | It stopped to be started again ([`serve::RESTART`]) |
 //! | 2 | The command line is wrong |
-//! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder |
+//! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder, a data root it can't use |
+//!
+//! Built with the feature `testing`, for its tests, it also serves routes that put content and
+//! start sessions ([`testing`]). A release is built without it.
 
 mod contracts;
+mod data;
 mod hosts;
 mod managed;
 mod serve;
+mod sessions;
+#[cfg(feature = "testing")]
+mod testing;
 mod token;
 mod web_root;
 
@@ -34,9 +43,11 @@ use std::io::{IsTerminal, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{ArgGroup, Parser};
 use teta_wot::server::{DEFAULT_SHUTDOWN_GRACE, shutdown_signal};
+use tetera2_content::Store;
 use tokio::net::TcpListener;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -80,6 +91,10 @@ struct Cli {
     /// don't answer.
     #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
     web_root: Option<PathBuf>,
+    /// Keep the core's data in this folder, made if it isn't there: its content store, in
+    /// content\. By default, %LOCALAPPDATA%\tetera2\data\.
+    #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
+    data_root: Option<PathBuf>,
     /// Print the OpenAPI document, the contract's openapi.json, and exit.
     #[arg(long)]
     print_openapi: bool,
@@ -102,11 +117,11 @@ async fn main() -> ExitCode {
         return print(contracts::thing_descriptions_json());
     }
     let restart = Restart::default();
-    let stopped = match cli.web_root.as_deref().map(WebRoot::new).transpose() {
+    let stopped = match served(&cli) {
         Err(why) => Err(why),
-        Ok(web_root) => match cli.listen {
-            Some(address) => listen(address, &cli.allow_host, web_root, restart).await,
-            None => managed::run(restart, web_root).await,
+        Ok((web_root, store)) => match cli.listen {
+            Some(address) => listen(address, &cli.allow_host, web_root, store, restart).await,
+            None => managed::run(restart, web_root, store).await,
         },
     };
     match stopped {
@@ -137,11 +152,23 @@ fn print(contract: Result<String, String>) -> ExitCode {
     }
 }
 
+/// What either mode serves besides its Things: the web root, if there is one, and the content
+/// store, in the data root.
+fn served(cli: &Cli) -> Result<(Option<WebRoot>, Arc<Store>), String> {
+    let web_root = cli.web_root.as_deref().map(WebRoot::new).transpose()?;
+    let data_root = match &cli.data_root {
+        Some(folder) => folder.clone(),
+        None => data::default_root()?,
+    };
+    Ok((web_root, data::open(&data_root)?))
+}
+
 /// Serves on `address` until Ctrl-C, saying where on stdout.
 async fn listen(
     address: SocketAddr,
     allowed: &[String],
     web_root: Option<WebRoot>,
+    store: Arc<Store>,
     restart: Restart,
 ) -> Result<Stopped, String> {
     let listener = TcpListener::bind(address)
@@ -153,6 +180,7 @@ async fn listen(
         token: None,
         web_root,
         hosts: hosts::for_address(address.ip(), allowed),
+        store: Some(store),
     })?;
     if address.ip().is_unspecified() && allowed.is_empty() {
         tracing::warn!(
@@ -208,6 +236,16 @@ mod tests {
         assert_eq!(cli.web_root, Some(PathBuf::from("web")));
         assert!(parse(&["--managed", "--web-root", "web"]).is_ok());
         assert!(parse(&["--web-root", "web"]).is_err(), "it isn't a mode");
+    }
+
+    #[test]
+    fn a_data_root_goes_with_either_mode() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["tetera2-server"], args].concat());
+        let cli = parse(&["--managed", "--data-root", "D:\\lab"]).unwrap();
+        assert_eq!(cli.data_root, Some(PathBuf::from("D:\\lab")));
+        assert!(parse(&["--listen", "127.0.0.1:5000", "--data-root", "lab"]).is_ok());
+        assert!(parse(&["--data-root", "lab"]).is_err(), "it isn't a mode");
+        assert!(parse(&["--print-openapi", "--data-root", "lab"]).is_err());
     }
 
     #[test]

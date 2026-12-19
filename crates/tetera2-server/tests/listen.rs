@@ -10,8 +10,10 @@ fn it_serves_where_it_is_told_to() {
     let server = Server::start(&["--listen", "127.0.0.1:0"], &local.0);
     let port = server.listening();
     assert_eq!(get(port, "/.well-known/wot"), "HTTP/1.1 200 OK");
-    // No token without --managed.
-    assert!(!local.0.join("tetera2").exists());
+    // No token without --managed, and the content store in the default data root.
+    let tetera2 = local.0.join("tetera2");
+    assert!(!tetera2.join("tokens").exists());
+    assert!(tetera2.join("data").join("content").is_dir());
 }
 
 #[test]

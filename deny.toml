@@ -18,8 +18,8 @@ ignore = [
     { id = "RUSTSEC-2026-0649", reason = "serde_json RawValue from a Map; never deserialized in the core; until 1.0.157 is two weeks old, 2026-12-21" },
     # - With `raw_value` on, as axum has it, deeply nested JSON can overflow the stack as a
     #   `Value` is parsed: a denial of service. The core would parse its clients' JSON through
-    #   teta-wot, but none of its routes takes a body yet (contracts/openapi.json), and managed,
-    #   it serves on loopback only.
+    #   teta-wot, but none of a release's routes takes a body yet (contracts/openapi.json, and
+    #   `/data/{hash}`, a GET), and managed, it serves on loopback only.
     { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; no route takes a body yet, managed on loopback only; until 1.0.157 is two weeks old, 2026-12-21" },
     # - JSON text deserialized straight into a map with `bool` keys, a key beginning with a
     #   character beyond ASCII, makes an error message that isn't UTF-8: undefined behaviour.
@@ -51,7 +51,8 @@ unused-allowed-license = "allow"
 exceptions = []
 
 # The workspace's own crates aren't published (`publish = false`), and tetera2-core has no
-# licence yet: the owner chooses it.
+# licence yet: the owner chooses it. tetera2-protocol, the owner's too, is the same so far
+# (C2.1), so this skips it as well.
 [licenses.private]
 ignore = true
 
@@ -66,5 +67,8 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # teta-wot, tetera2-protocol and tetera2-ext-sdk join by git tag, each when the core first
-# depends on it (tetera2's ADR-0003).
-allow-git = ["https://github.com/lucaswewa/teta-wot"]
+# depends on it (tetera2's ADR-0003): tetera2-protocol for the content store's handles (C2.1).
+allow-git = [
+    "https://github.com/lucaswewa/teta-wot",
+    "https://github.com/lucaswewa/tetera2-protocol",
+]
