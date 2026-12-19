@@ -13,7 +13,7 @@
   - Never push to `main`, and never create a tag, without the owner's word.
   - **A phase of the plan** is one such change: the branch `c2.3-short-name`, the title `C2.3: <title>`, its description as [how phases work](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/README.md#how-phases-work) says.
 - **A change across repositories lands bottom-up:** teta-wot, the protocol or the extension SDK first, then the core, then tetera2's pins.
-- **Nothing from a local checkout is committed:** no `[patch]` to a path in `Cargo.lock`. A `[patch]` table in `C:\repos\.cargo\config.toml` works on two repositories at once, and stays out of every commit.
+- **Nothing from a local checkout is committed:** no `[patch]` to a path in `Cargo.lock`. A `[patch]` table in `C:\repos\.cargo\config.toml` works on two repositories at once, and stays out of every commit. The gate refuses it.
 
 ## Rules
 
@@ -36,13 +36,34 @@
 
 ## Checks
 
-Until C0.2 brings `cargo xtask gate` and `cargo xtask ci` (tetera2's ADR-0006), run the gate's steps by hand before each commit, on the working tree, stopping at the first failure:
+tetera2's [ADR-0006](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0006-local-ci-and-releases.md). The two commands run the same checks:
 
-```powershell
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-cargo deny --locked --log-level error check
-```
+- **Before each commit,** on the working tree; it stops at the first failure:
 
-Paste their results into the pull request's description.
+  ```powershell
+  cargo xtask gate
+  ```
+
+- **Before opening a pull request, and again on its last commit,** on a fresh clone of the commit:
+
+  ```powershell
+  cargo xtask ci
+  ```
+
+  It checks the commit, not the working tree, so commit first. Paste its `summary.md`, from `target/ci/runs/`, into the pull request's description. A pull request is merged only with a passing summary for its head commit.
+
+## Releases
+
+tetera2's [ADR-0006](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0006-local-ci-and-releases.md). Only with the owner's word, at each step:
+
+1. The owner tags the commit `v<version>`, the workspace's version in `Cargo.toml`.
+2. Build and check the release on a fresh clone of the tag:
+
+   ```powershell
+   cargo xtask release v0.1.0
+   ```
+
+   Its assets, the server's zip and `SHA256SUMS`, go to `dist/v0.1.0/` with the names tetera2's ADR-0003 gives them, and its summary to `target/ci/runs/`.
+3. The owner pushes the tag and makes the GitHub release from those files, with the summary as its notes.
+
+To try `release`, tag a scratch clone of the repository, never this one.
