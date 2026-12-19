@@ -9,8 +9,8 @@
 //!   `Principal::current`. Each session's token is compared in constant time, by teta-wot's own
 //!   bearer check.
 //! - **A session reads the documents it may read,** and through them their blobs
-//!   ([`tetera2_content::Store::read`]). Documents come in C2.2: until then, only the test routes
-//!   let a session read one ([`crate::testing`]).
+//!   ([`tetera2_content::Store::read`]). No command refers to a blob before C2.8's `import`:
+//!   until then, only the test routes let a session read a document ([`crate::testing`]).
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -68,8 +68,8 @@ impl Sessions {
         .unwrap_or_default()
     }
 
-    /// Lets the session `id` read `document`. Only the test routes do, until documents come
-    /// (C2.2).
+    /// Lets the session `id` read `document`. Only the test routes do, until documents refer to
+    /// content.
     #[cfg(feature = "testing")]
     pub fn let_read(&self, id: &str, document: DocumentId) {
         let mut all = self.all.write().unwrap_or_else(PoisonError::into_inner);

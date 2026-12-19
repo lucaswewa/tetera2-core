@@ -15,7 +15,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - Any other session gets `404`, as for content the core hasn't, so that it can't learn by a hash what the core holds.
   - It's cached as immutable, `private`, with the handle as its `ETag`. `If-None-Match` gets `304`, after the read check.
   - A path that isn't 64 lowercase hex digits gets `400`.
-  - Documents come in C2.2: until then, no session may read any.
+  - No document refers to content yet, so no session may read any.
 - **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
 - **`--data-root <folder>`,** with either mode: where the core keeps its data. By default, `%LOCALAPPDATA%\tetera2\data\`.
 - **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
