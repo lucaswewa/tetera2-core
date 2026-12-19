@@ -22,6 +22,7 @@ Layered: each depends only on those below it, and the server is the only binary.
 
 ```
 crates/tetera2-server/  the server binary
+xtask/                  the gate, local CI and releases
 deny.toml               cargo-deny's checks: the licences allowed, advisories, the sources of crates
 CLAUDE.md               the rules for working here: delivering a change, dependencies, tests, checks
 ```
@@ -48,10 +49,10 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | | |
 |---|---|
 | `cargo run -p tetera2-server -- --version` | the server's version |
-| `cargo test --workspace` | the tests |
-
-CLAUDE.md lists the checks to run before each commit.
+| `cargo xtask gate` | every check, on the working tree: the lockfile, formatting, clippy, the tests, cargo-deny. Run it before each commit |
+| `cargo xtask ci` | CI, on this machine (tetera2's [ADR-0006](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0006-local-ci-and-releases.md)): every check, on a fresh clone of the last commit. Its summary, in `target/ci/runs/`, goes in the pull request |
+| `cargo xtask release v0.1.0` | a release, on this machine: `ci`'s checks on a fresh clone of the tag, then the server in release mode, its zip and `SHA256SUMS`, into `dist/v0.1.0/`, for the owner to publish |
 
 ## Status
 
-A scaffold: the workspace and its rules (C0.1). The server only prints its version. Local CI and releases come next, in C0.2, then the managed mode in C1.1.
+A scaffold: the workspace and its rules (C0.1), local CI and releases (C0.2). The server only prints its version. The managed mode comes next, in C1.1.
