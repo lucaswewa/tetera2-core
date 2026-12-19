@@ -3,8 +3,9 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-# 0.0.0 until the first release, 0.1.0, in C1.4.
-version = "0.0.0"
+# The release's version: its tag is `v<version>` (CLAUDE.md, Releases), and CHANGELOG.md says
+# what it holds.
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 repository = "https://github.com/lucaswewa/tetera2-core"

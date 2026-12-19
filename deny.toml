@@ -9,7 +9,7 @@ all-features = true
 [advisories]
 # Each ignored advisory needs the owner's word, and its reason beside it.
 ignore = [
-    # serde_json before 1.0.157, through teta-wot v0.2.0 and axum: three advisories, all fixed by
+    # serde_json before 1.0.157, through teta-wot and axum: three advisories, all fixed by
     # 1.0.157, released on 2026-12-07. The two-week rule (CLAUDE.md, Dependencies) holds the lock
     # at 1.0.151 until 2026-12-21, when serde_json is bumped and the three entries dropped, as
     # in tetera2. The owner approved the three ignores on 2026-12-18.
@@ -17,17 +17,17 @@ ignore = [
     #   code never deserializes a `RawValue`.
     { id = "RUSTSEC-2026-0649", reason = "serde_json RawValue from a Map; never deserialized in the core; until 1.0.157 is two weeks old, 2026-12-21" },
     # - With `raw_value` on, as axum has it, deeply nested JSON can overflow the stack as a
-    #   `Value` is parsed: a denial of service. The core parses its clients' JSON through
-    #   teta-wot; until 2026-12-21 it serves no Things, and managed, only on loopback.
-    { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; no Things served yet, managed on loopback only; until 1.0.157 is two weeks old, 2026-12-21" },
+    #   `Value` is parsed: a denial of service. The core would parse its clients' JSON through
+    #   teta-wot, but none of its routes takes a body yet (contracts/openapi.json), and managed,
+    #   it serves on loopback only.
+    { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; no route takes a body yet, managed on loopback only; until 1.0.157 is two weeks old, 2026-12-21" },
     # - JSON text deserialized straight into a map with `bool` keys, a key beginning with a
     #   character beyond ASCII, makes an error message that isn't UTF-8: undefined behaviour.
     #   Fixed in 1.0.156, released on 2026-12-06. No map in the core's own code has `bool` keys.
     { id = "RUSTSEC-2026-0659", reason = "serde_json bool map keys from JSON text; no such map in the core; until 1.0.157 is two weeks old, 2026-12-21" },
-    # chrono is unmaintained, and no version is free of it: not a vulnerability. teta-wot v0.2.0's
-    # core and HTTP crates depend on it, for the times of its messages, invocations, logs and
-    # streams. The owner approved
-    # the ignore on 2026-12-18, until a phase of teta-wot's replaces chrono.
+    # chrono is unmaintained, and no version is free of it: not a vulnerability. teta-wot's core
+    # and HTTP crates depend on it, for the times of its messages, invocations, logs and streams.
+    # The owner approved the ignore on 2026-12-18, until a phase of teta-wot's replaces chrono.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, through teta-wot; until teta-wot replaces it" },
 ]
 
