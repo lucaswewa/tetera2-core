@@ -16,16 +16,15 @@ use tungstenite::{Message, WebSocket};
 /// How long a test waits for a message before it fails.
 const READ_WITHIN: Duration = Duration::from_secs(10);
 
-/// A socket on the subscription of the server on `port`, with the bearer token `token` in the
-/// upgrade request if there is one.
-fn connect(port: u16, token: Option<&str>) -> Result<WebSocket<TcpStream>, u16> {
+/// A socket on the subscription of the server on `port`, with `headers` in the upgrade request:
+/// or the status it's refused with.
+fn connect(port: u16, headers: &[(&'static str, &str)]) -> Result<WebSocket<TcpStream>, u16> {
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.set_read_timeout(Some(READ_WITHIN)).unwrap();
     let url = format!("ws://127.0.0.1:{port}/subscription/socket");
     let mut upgrade = url.into_client_request().unwrap();
-    if let Some(token) = token {
-        let bearer = format!("Bearer {token}").parse().unwrap();
-        upgrade.headers_mut().insert("Authorization", bearer);
+    for (name, value) in headers {
+        upgrade.headers_mut().insert(*name, value.parse().unwrap());
     }
     match tungstenite::client(upgrade, stream) {
         Ok((socket, _)) => Ok(socket),
@@ -90,8 +89,12 @@ fn a_client_follows_the_document_and_resumes_after_its_socket_is_killed() {
     let server = Server::start(&args, &local.0);
     let port = server.listening();
 
+    // A page from another origin can't open it, though no token is asked for.
+    let page = [("Origin", "http://example.com")];
+    assert_eq!(connect(port, &page).err(), Some(403));
+
     // A client with nothing yet is sent a snapshot, which it fetches.
-    let mut socket = connect(port, None).unwrap();
+    let mut socket = connect(port, &[]).unwrap();
     subscribe(&mut socket, "scene", None);
     let snapshot = next(&mut socket);
     assert_eq!(
@@ -117,14 +120,14 @@ fn a_client_follows_the_document_and_resumes_after_its_socket_is_killed() {
     // Its socket killed, the client misses a change, then resumes after the last it applied.
     drop(socket);
     command(port, &[], "add_entity", &add("k2"));
-    let mut socket = connect(port, None).unwrap();
+    let mut socket = connect(port, &[]).unwrap();
     subscribe(&mut socket, "scene", Some(1));
     assert_eq!(versions(&next(&mut socket)), [2], "only the later change");
     command(port, &[], "add_entity", &add("k3"));
     assert_eq!(versions(&next(&mut socket)), [3]);
 
     // Up to date, it's told so at once.
-    let mut doc = connect(port, None).unwrap();
+    let mut doc = connect(port, &[]).unwrap();
     subscribe(&mut doc, "doc", Some(3));
     assert_eq!(versions(&next(&mut doc)), Vec::<u64>::new());
 }
@@ -140,7 +143,7 @@ fn managed_a_socket_authenticates_with_its_first_message_and_a_stop_closes_it() 
     let port = ready.port;
 
     // As a browser does: its token in its first message.
-    let mut browser = connect(port, None).unwrap();
+    let mut browser = connect(port, &[]).unwrap();
     say(
         &mut browser,
         &json!({"authorization": format!("Bearer {token}")}),
@@ -149,16 +152,17 @@ fn managed_a_socket_authenticates_with_its_first_message_and_a_stop_closes_it() 
     assert_eq!(versions(&next(&mut browser)), Vec::<u64>::new());
 
     // Another token is refused: in the first message, or in the upgrade request.
-    let mut stranger = connect(port, None).unwrap();
+    let mut stranger = connect(port, &[]).unwrap();
     say(&mut stranger, &json!({"authorization": "Bearer another"}));
     assert_eq!(closed(&mut stranger), Some(1008));
-    assert_eq!(connect(port, Some("another")).err(), Some(401));
+    let another = [("Authorization", "Bearer another")];
+    assert_eq!(connect(port, &another).err(), Some(401));
 
     // With it in the upgrade request, the first message is the subscribe.
-    let mut program = connect(port, Some(&token)).unwrap();
+    let bearer = format!("Bearer {token}");
+    let mut program = connect(port, &[("Authorization", &bearer)]).unwrap();
     subscribe(&mut program, "scene", Some(0));
     assert_eq!(versions(&next(&mut program)), Vec::<u64>::new());
-    let bearer = format!("Bearer {token}");
     command(
         port,
         &[("Authorization", &bearer)],
