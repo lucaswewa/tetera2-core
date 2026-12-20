@@ -6,7 +6,7 @@ mod common;
 use common::{Answer, Folder, Server, request, token};
 
 const DESKTOP: &str = "http://tauri.localhost";
-const API_VERSION: &str = "\"0.1.0\"";
+const API_VERSION: &str = "\"0.2.0\"";
 
 /// A preflight from `origin` for a `GET` with the token.
 fn preflight(port: u16, origin: &str) -> Answer {

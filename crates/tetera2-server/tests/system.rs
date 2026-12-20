@@ -5,7 +5,7 @@ mod common;
 use common::{Folder, STOPPED_WITHIN, Server, request, token};
 
 /// The API's version, as `GET /system/api_version` answers it: a JSON string.
-const API_VERSION: &str = "\"0.1.0\"";
+const API_VERSION: &str = "\"0.2.0\"";
 
 #[test]
 fn managed_the_api_version_needs_the_token() {

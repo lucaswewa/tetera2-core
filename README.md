@@ -92,5 +92,6 @@ Milestone 2, a mesh on screen:
 - **C2.7a:** uploads, `POST /content/upload`: a file becomes content, and its handle comes back. The document doesn't change.
 - **C2.7b:** the first jobs, on tetera2-protocol 0.1.1. A command's long work answers at once with its job's id, and the job's start and its finish are the document's changes, so a subscriber misses neither; a snapshot lists the jobs running, and so does the `jobs` Thing. A job that was running when the core stopped fails when it starts again.
 - **C2.8:** `import`, the first job: a session's upload, a PLY, STL or OBJ, becomes a `mesh` entity, its mesh in clusters of the protocol's, which the renderer fetches. A file that isn't a mesh of its format fails the job with why, and changes nothing.
+- **C2.9:** 0.2.0, milestone 2's release, for tetera2 to pin. [CHANGELOG.md](CHANGELOG.md) says what it holds, and its known limits.
 
-Next in the plan: release 0.2.0 (C2.9).
+Next in the plan: milestone 3, CAD-style interaction, from measurements in `f64` with units (C3.1).

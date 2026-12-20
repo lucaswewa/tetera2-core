@@ -17,13 +17,18 @@ ignore = [
     #   code never deserializes a `RawValue`.
     { id = "RUSTSEC-2026-0649", reason = "serde_json RawValue from a Map; never deserialized in the core; until 1.0.157 is two weeks old, 2026-12-21" },
     # - With `raw_value` on, as axum has it, deeply nested JSON can overflow the stack as a
-    #   `Value` is parsed: a denial of service. The core parses its clients' JSON through
-    #   teta-wot: since C2.3, the `document` Thing's commands take a body. teta-wot checks the
-    #   token before it reads one, so managed, only the token's holder can send one, on loopback;
-    #   with `--listen`, whoever can reach the address. No release has such a route: 0.1.0's
-    #   take no body. Bodies nested 100,000 deep, in arrays or objects, are refused with 422 by
-    #   serde_json's recursion limit, and the server carries on (tried in C2.3).
-    { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; commands take a body since C2.3, managed only from the token's holder on loopback; no release has one; until 1.0.157 is two weeks old, 2026-12-21" },
+    #   `Value` is parsed: a denial of service. 0.2.0 reads its clients' JSON in two places:
+    #   - the `document` Thing's commands take a body. teta-wot checks the token before it reads
+    #     one, so managed, only the token's holder can send one, on loopback; with `--listen`,
+    #     whoever can reach the address. Bodies nested 100,000 or 32,000 deep, in arrays or
+    #     objects, are refused with 422 by serde_json's recursion limit (tried in C2.3, and in
+    #     C2.9 on `import` too);
+    #   - the two WebSockets take a first message: managed, the token, which teta-wot parses as a
+    #     `Value` before it checks it, from any local process; with `--listen`, a `subscribe`.
+    #     A message is at most 64 KiB, and one nested 32,000 deep is refused, in either mode
+    #     (tried in C2.9).
+    #   Each time, the server carried on.
+    { id = "RUSTSEC-2026-0650", reason = "serde_json Value nesting past its limit; 0.2.0's commands and sockets read clients' JSON, which serde_json's recursion limit refused nested 32,000 and 100,000 deep (C2.3, C2.9); until 1.0.157 is two weeks old, 2026-12-21" },
     # - JSON text deserialized straight into a map with `bool` keys, a key beginning with a
     #   character beyond ASCII, makes an error message that isn't UTF-8: undefined behaviour.
     #   Fixed in 1.0.156, released on 2026-12-06. No map in the core's own code has `bool` keys.

@@ -4,7 +4,7 @@ use teta_wot::prelude::*;
 
 /// The version of the core's API, which tetera2's UI checks before it goes on (tetera2's
 /// ADR-0004, the version handshake). It changes only when the API does, not with each release.
-pub const API_VERSION: &str = "0.1.0";
+pub const API_VERSION: &str = "0.2.0";
 
 /// The core as a whole.
 #[derive(Debug, Thing)]

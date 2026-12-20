@@ -4,6 +4,10 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+The second release, milestone 2's: a mesh on screen. The core keeps a document, which clients change with commands and follow on a subscription, and content, which they fetch on a data socket of their own. It imports PLY, STL and OBJ files as meshes in chunks that the renderer draws. It's built on teta-wot 0.3.0 and tetera2-protocol 0.1.1. Its assets are `tetera2-server-0.2.0-x86_64-pc-windows-msvc.zip`, holding `tetera2-server.exe`; the control plane's contract, `openapi.json` and `thing-descriptions.json`; and `SHA256SUMS` ([ADR-0003](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0003-repositories-pins-and-deliverables.md)). It runs on Windows 11 on x86_64 only.
+
 ### Added
 
 - **The content store,** `tetera2-content`: blobs named by their BLAKE3 hash, tetera2-protocol 0.1.0's `Handle`.
@@ -88,7 +92,23 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
 
 ### Changed
 
+- **The `system` Thing's `api_version` is `"0.2.0"`,** as the API has grown by the Things and routes above.
 - **tetera2-protocol 0.1.1,** from 0.1.0: a change may carry its job, and a snapshot the jobs running. Without jobs, the core's changes and snapshots are as they were.
+
+### Known limits
+
+- **`--listen` asks for no token:** whoever can reach its address can use it, as one anonymous session, until tetera2's sessions (C8.1).
+- **serde_json 1.0.151 has three advisories** that 1.0.157 fixes: RUSTSEC-2026-0649, -0650 and -0659. They're ignored in `deny.toml`, with their reasons, until 1.0.157 is two weeks old, on 2026-12-21.
+  - This release's commands take a JSON body, and its sockets a JSON first message.
+  - JSON nested 100,000 deep in a body, or 32,000 deep in a message, is refused by serde_json's recursion limit, and the server carries on.
+- **chrono is unmaintained** (RUSTSEC-2026-0543), and teta-wot depends on it. The advisory is ignored until teta-wot replaces it.
+- **One core per data root:** a second core on the same data root stops at start, with exit code 1. So a second instance of tetera2's desktop app, on the default data root, gets no ready line from its sidecar.
+- **No checkpoints:** each start replays the whole journal, before the server listens. C2.4 measured 300,000 commands replayed in 0.41 s.
+- **Nothing is collected yet:** snapshots, uploads and imported chunks stay in the content store until garbage collection comes (C4.7).
+- **An upload is its session's only while the core runs:** after a restart, a file is uploaded again before it's imported.
+- **An import has no bound but the upload's 1 GiB,** and can't be cancelled until C4.1. At its peak, the server's working set was some 12 times the file: 905 MB, the store's memory included, for a 72.5 MB PLY of 4 million triangles.
+- **A mesh has one level of detail,** the file's.
+- **A command's base is kept, not checked:** stale commands are refused from C3.3.
 
 ## [0.1.0] - 2026-12-19
 
@@ -122,5 +142,6 @@ The first release: the core's server, which tetera2's desktop app starts as its 
 - **serde_json 1.0.151 has three advisories** that 1.0.157 fixes: RUSTSEC-2026-0649, -0650 and -0659. They're ignored in `deny.toml`, with their reasons, until 1.0.157 is two weeks old, on 2026-12-21. None of the core's routes takes a JSON body yet.
 - **chrono is unmaintained** (RUSTSEC-2026-0543), and teta-wot depends on it. The advisory is ignored until teta-wot replaces it.
 
-[Unreleased]: https://github.com/lucaswewa/tetera2-core/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/lucaswewa/tetera2-core/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lucaswewa/tetera2-core/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lucaswewa/tetera2-core/releases/tag/v0.1.0
