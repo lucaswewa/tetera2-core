@@ -117,8 +117,8 @@ pub struct Options {
 /// 5. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
 ///
-/// The `document` Thing's commands go to the writer of [`Options::document`], which the
-/// `subscription` Thing's clients follow. The `content` Thing's clients fetch the store's content
+/// The `document` Thing's commands go to the writer of [`Options::document`], whose jobs the
+/// `jobs` Thing lists, and which the `subscription` Thing's clients follow. The `content` Thing's clients fetch the store's content
 /// on sockets of their own, and upload files into it.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
@@ -132,6 +132,7 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .cors(Cors::origins([DESKTOP_ORIGIN]))
         .thing("system", System::default())
         .thing("document", tetera2_things::Document::default())
+        .thing("jobs", tetera2_things::Jobs::new(&options.document))
         .thing("subscription", subscription)
         .thing("content", content)
         .service(Arc::new(options.document));

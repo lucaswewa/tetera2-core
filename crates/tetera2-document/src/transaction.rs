@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Change, Data, EntityId, Material, Operation, QUEUE, Transform, Version};
+use crate::{Change, Data, EntityId, JobId, Material, Operation, QUEUE, Transform, Version};
 
 /// A command's edits, which the writer applies in order, all or none.
 ///
@@ -24,6 +24,46 @@ pub struct Transaction {
     pub base: Version,
     /// What to do, in order. Each edit finds the entities as the edits before it left them.
     pub edits: Vec<Edit>,
+    /// What it does to a job: its command starts one, or the job finishes. `None` for a
+    /// command that's no job's.
+    pub job: Option<JobStep>,
+}
+
+impl Transaction {
+    /// Whether it's a client's command, which the writer applies once by its session and id:
+    /// all but a job's finish, which the core sends under the names of the command that
+    /// started the job.
+    pub(crate) fn is_command(&self) -> bool {
+        !matches!(
+            self.job,
+            Some(JobStep::Complete { .. } | JobStep::Fail { .. })
+        )
+    }
+}
+
+/// What a transaction does to a job: long work that a command started, such as an import
+/// (tetera2-protocol's `Job`). The change of each step carries the job, as it is after it.
+///
+/// The journal writes it in JSON, named in snake case: `"start"`, `{"complete": {"id": 3}}` and
+/// `{"fail": {"id": 3, "reason": …}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum JobStep {
+    /// Start a job, which runs at once. The document gives it its id: one more than the last it
+    /// gave, from 1.
+    Start,
+    /// The job `id` is done: the transaction's edits are what it made.
+    Complete {
+        /// The job's id.
+        id: JobId,
+    },
+    /// The job `id` failed. It changes nothing, so the transaction has no edits.
+    Fail {
+        /// The job's id.
+        id: JobId,
+        /// Why, for people.
+        reason: String,
+    },
 }
 
 /// An edit of one entity: one of the protocol's operations, as a command asks for it.
@@ -122,14 +162,27 @@ impl Applied {
                 _ => None,
             })
     }
+
+    /// The job it started or finished: `None` for a command that's no job's.
+    pub fn job(&self) -> Option<JobId> {
+        self.change.job.as_ref().map(|job| job.id)
+    }
 }
 
 /// Why a transaction wasn't applied. A refused transaction changes nothing: it makes no version
 /// and gives no id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// It has no edits.
+    /// It has no edits, and isn't a job's start or finish.
     Empty,
+    /// It finishes a job that isn't running, or that another command started: its session and
+    /// command aren't the job's.
+    NoSuchJob {
+        /// The job's id.
+        id: JobId,
+    },
+    /// It fails a job, but has edits: a job that fails changes nothing.
+    FailureWithEdits,
     /// An edit names an entity that the document hasn't, as the edits before it left the
     /// document.
     NoSuchEntity {
@@ -143,7 +196,8 @@ pub enum Refusal {
         /// The edit's index among the transaction's edits.
         edit: usize,
     },
-    /// The document has given its last version, or its last entity's id: 2^53 − 1 of each.
+    /// The document has given its last version, or its last entity's or job's id: 2^53 − 1 of
+    /// each.
     Exhausted,
     /// The session has sent a command with this id before, with other edits or another base:
     /// the one the writer applied, which made `version`.
@@ -170,6 +224,18 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::Empty => write!(f, "the transaction has no edits"),
+            Refusal::NoSuchJob { id } => {
+                write!(
+                    f,
+                    "the document has no job {id} running that this command started"
+                )
+            }
+            Refusal::FailureWithEdits => {
+                write!(
+                    f,
+                    "a job that fails changes nothing, but this failure has edits"
+                )
+            }
             Refusal::NoSuchEntity { edit, id } => {
                 write!(
                     f,
@@ -181,7 +247,7 @@ impl fmt::Display for Refusal {
             }
             Refusal::Exhausted => write!(
                 f,
-                "the document has given its last version or its last entity's id"
+                "the document has given its last version, or its last entity's or job's id"
             ),
             Refusal::Reused { version } => write!(
                 f,

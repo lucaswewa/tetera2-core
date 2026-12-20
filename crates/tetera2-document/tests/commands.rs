@@ -23,6 +23,7 @@ fn command(session: &str, key: &str, edits: Vec<Edit>) -> Transaction {
         command: key.into(),
         base: Version::new(0).unwrap(),
         edits,
+        job: None,
     }
 }
 

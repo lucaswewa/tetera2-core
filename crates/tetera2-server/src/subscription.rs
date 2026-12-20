@@ -34,7 +34,7 @@ use teta_wot::http::axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocke
 use teta_wot::http::{Endpoint, FirstMessageAuth, ShutdownToken};
 use teta_wot::{EndpointSpec, Thing, ThingDefinition};
 use tetera2_content::{Handle, Store};
-use tetera2_document::{Batch, Document, Entity, Follower, Snapshot, Version};
+use tetera2_document::{Batch, Document, Entity, Follower, Job, JobStatus, Snapshot, Version};
 use tetera2_protocol::subscription::{
     ClientMessage, PROTOCOL, ServerMessage, Snapshot as Content, Topic, error_code,
 };
@@ -277,6 +277,9 @@ impl Subscription {
 
     /// Puts the content of `topic` at `snapshot` in the content store, where the document
     /// refers to it, so that each session that may read the document may fetch it: its handle.
+    ///
+    /// It lists the jobs running at its version, or, when there are none, leaves `jobs` out, as
+    /// a 0.1.0 core did: the same entities are then the same content.
     async fn put(&self, topic: Topic, snapshot: Arc<Snapshot>) -> Result<Handle, String> {
         let store = self
             .store
@@ -290,6 +293,14 @@ impl Subscription {
                     .entities()
                     .map(|entity| Entity::clone(entity))
                     .collect(),
+                jobs: (snapshot.jobs().len() > 0).then(|| {
+                    let running = |(id, _)| Job {
+                        id,
+                        status: JobStatus::Running,
+                        reason: None,
+                    };
+                    snapshot.jobs().map(running).collect()
+                }),
             };
             let bytes = serde_json::to_vec(&content).map_err(|e| e.to_string())?;
             let handle = store.put(&bytes).map_err(|e| e.to_string())?;
@@ -382,7 +393,7 @@ mod tests {
 
     use serde_json::json;
     use tetera2_document::{Change, Data, Edit, IDENTITY, Material, RETAINED, Transaction};
-    use tokio::sync::mpsc;
+    use tokio::sync::{mpsc, oneshot};
     use tokio::task::JoinHandle;
 
     use super::*;
@@ -484,24 +495,35 @@ mod tests {
         tokio::spawn(async move { thing.run(&mut pipe, &shutdown, "s1", grace).await })
     }
 
+    /// The session `s1`'s command `key`, with `edits`.
+    fn command(key: String, edits: Vec<Edit>) -> Transaction {
+        Transaction {
+            session: "s1".into(),
+            command: key,
+            base: Version::new(0).unwrap(),
+            edits,
+            job: None,
+        }
+    }
+
+    /// An edit that adds a marker.
+    fn marker() -> Edit {
+        Edit::Add {
+            kind: "marker".into(),
+            transform: IDENTITY,
+            material: Material {
+                color: [1.0, 0.5, 0.0],
+                opacity: 1.0,
+            },
+            data: Data::new(),
+        }
+    }
+
     /// Applies the commands `k{first}` to `k{last}`, which each add a marker: their changes.
     async fn apply(document: &Document, first: u64, last: u64) -> Vec<Change> {
         let mut changes = vec![];
         for n in first..=last {
-            let transaction = Transaction {
-                session: "s1".into(),
-                command: format!("k{n}"),
-                base: Version::new(0).unwrap(),
-                edits: vec![Edit::Add {
-                    kind: "marker".into(),
-                    transform: IDENTITY,
-                    material: Material {
-                        color: [1.0, 0.5, 0.0],
-                        opacity: 1.0,
-                    },
-                    data: Data::new(),
-                }],
-            };
+            let transaction = command(format!("k{n}"), vec![marker()]);
             let applied = document.apply(transaction).await.unwrap();
             changes.push((*applied.change).clone());
         }
@@ -605,6 +627,7 @@ mod tests {
             (content.topic, content.version.get()),
             (Topic::Scene, latest)
         );
+        assert_eq!(content.jobs, None, "no job runs: as a 0.1.0 core's");
         let entities: Vec<Entity> = document
             .snapshot()
             .entities()
@@ -621,6 +644,56 @@ mod tests {
         assert_eq!(changes_of(&client.next().await), more);
         drop(client);
         within(running).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_jobs_finish_is_never_missed_by_a_subscriber() {
+        let folder = Folder(std::env::temp_dir().join(format!(
+            "tetera2-server-subscription-jobs-{}",
+            std::process::id()
+        )));
+        let store = Arc::new(Store::open(&folder.0, 1 << 20).unwrap());
+        let document = Document::start();
+        let thing = Arc::new(Subscription::new(&document, Some(Arc::clone(&store))));
+        let (socket, mut following) = pipe(16);
+        let first = run(&thing, socket, &ShutdownToken::new(), GRACE);
+        following.subscribe(Some(0));
+        assert_eq!(changes_of(&following.next().await), []);
+        let (finish, finished) = oneshot::channel();
+        let work = async move { finished.await.map_err(|e| e.to_string()) };
+        let start = command("import".into(), vec![]);
+        let started = document.run_job(start, work).await.unwrap();
+        assert_eq!(
+            changes_of(&following.next().await),
+            [(*started.change).clone()]
+        );
+
+        // Another joins as it runs: its snapshot lists the job.
+        let (socket, mut joining) = pipe(16);
+        let second = run(&thing, socket, &ShutdownToken::new(), GRACE);
+        joining.subscribe(None);
+        let snapshot = joining.next().await;
+        assert_eq!(snapshot["type"], "snapshot", "{snapshot}");
+        let handle = Handle::from_hex(snapshot["handle"].as_str().unwrap().as_bytes()).unwrap();
+        let read = store.read(&handle, |document| document == DOCUMENT);
+        let content: Content = serde_json::from_slice(&read.unwrap().unwrap()).unwrap();
+        let id = started.job().unwrap();
+        let running = Job {
+            id,
+            status: JobStatus::Running,
+            reason: None,
+        };
+        assert_eq!(content.jobs, Some(vec![running]));
+
+        // Its finish reaches both.
+        finish.send(vec![marker()]).unwrap();
+        let completed = changes_of(&following.next().await);
+        assert_eq!(changes_of(&joining.next().await), completed);
+        let status = completed[0].job.as_ref().map(|job| (job.id, job.status));
+        assert_eq!(status, Some((id, JobStatus::Completed)));
+        drop((following, joining));
+        within(first).await.unwrap();
+        within(second).await.unwrap();
     }
 
     #[tokio::test]

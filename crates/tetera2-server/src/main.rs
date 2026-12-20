@@ -7,14 +7,16 @@
 //!   sessions will (C8.1). It answers requests that name loopback, the address, or a name given
 //!   with `--allow-host` ([`hosts`]).
 //!
-//! Either way it serves the `system` and `document` Things, from `tetera2-things`, the document's
-//! commands applied by its writer, from `tetera2-document`; the `subscription` Thing, whose
-//! WebSocket clients follow the document on ([`subscription`]); the content store's blobs at
-//! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]), and on the
-//! `content` Thing's WebSocket, by priority ([`content`]), which also takes uploads ([`upload`]);
-//! and with `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store and the document's
-//! journal are in the data root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>`
-//! says where. The journal is replayed before the server listens ([`document`]).
+//! Either way it serves the `system`, `document` and `jobs` Things, from `tetera2-things`: the
+//! document's commands, applied by its writer, and its jobs, from `tetera2-document`; the
+//! `subscription` Thing, whose WebSocket clients follow the document on ([`subscription`]); the
+//! content store's blobs at `/data/{hash}`, to the sessions that may read them ([`data`],
+//! [`sessions`]), and on the `content` Thing's WebSocket, by priority ([`content`]), which also
+//! takes uploads ([`upload`]); and with `--web-root <folder>`, that folder at `/` ([`web_root`]).
+//! The content store and the document's journal are in the data root,
+//! `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>` says where. The journal is
+//! replayed before the server listens ([`document`]): a job that was running when the core
+//! stopped fails then.
 //!
 //! It can also print the control plane's contract and exit, serving nothing ([`contracts`]):
 //! `--print-openapi` and `--print-thing-descriptions`.
@@ -187,7 +189,7 @@ fn document(root: &Path) -> Result<Document, String> {
         .map_err(|e| format!("can't open the document's journal {}: {e}", path.display()))?;
     let snapshot = document.snapshot();
     tracing::info!(
-        "replayed {} commands from {} in {:.0?}: version {}, {} entities, digest {}",
+        "replayed {} lines from {} in {:.0?}: version {}, {} entities, digest {}",
         replay.commands,
         path.display(),
         started.elapsed(),
@@ -195,6 +197,12 @@ fn document(root: &Path) -> Result<Document, String> {
         snapshot.len(),
         snapshot.digest()
     );
+    if replay.stopped > 0 {
+        tracing::warn!(
+            "failed the jobs that were running when the core stopped, as nothing runs them now: {}",
+            replay.stopped
+        );
+    }
     if let Some(torn) = replay.torn {
         tracing::warn!(
             "the journal's last line was torn, {torn} bytes, by a stop as it was written: its \

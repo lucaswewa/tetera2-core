@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::transaction::{Edit, Refusal, Transaction};
-use crate::{Change, Entity, EntityId, Operation, Version};
+use crate::transaction::{Edit, JobStep, Refusal, Transaction};
+use crate::{Change, Entity, EntityId, Job, JobId, JobStatus, Operation, Version};
 
 /// BLAKE3's context for [`Snapshot::digest`], so that no other hash is one of a snapshot's.
 const DIGEST: &str = "tetera2-document 2026-12-19 snapshot digest";
 
-/// The document at one version: its entities, which never change.
+/// The document at one version: its entities, and the jobs running, which never change.
 ///
 /// The writer makes one for each version and publishes it in an `Arc`, which its readers share.
 /// Nothing else makes one, and nothing changes one once it's made.
@@ -22,16 +22,34 @@ pub struct Snapshot {
     entities: BTreeMap<EntityId, Arc<Entity>>,
     /// The id that the next entity added gets: one more than the last given.
     next: u64,
+    /// The jobs running at this version, each with the session and command that started it.
+    jobs: BTreeMap<JobId, Arc<Running>>,
+    /// The id that the next job started gets: one more than the last given.
+    next_job: u64,
+}
+
+/// A job running at a version: the session and the command that started it, whose names its
+/// finish carries too, and the version its start made, on which its finish is based.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    /// The session that sent the command.
+    pub session: String,
+    /// The command's id.
+    pub command: String,
+    /// The version its start made.
+    pub started: Version,
 }
 
 impl Snapshot {
-    /// The document before any transaction: version 0, without entities. The first entity's id
-    /// is 1, so that 0 can mean no entity.
+    /// The document before any transaction: version 0, without entities or jobs. The first
+    /// entity's id is 1, so that 0 can mean no entity, and so is the first job's.
     pub(crate) fn empty() -> Snapshot {
         Snapshot {
             version: Version::new(0).expect("0 is a version"),
             entities: BTreeMap::new(),
             next: 1,
+            jobs: BTreeMap::new(),
+            next_job: 1,
         }
     }
 
@@ -60,8 +78,18 @@ impl Snapshot {
         self.entities.is_empty()
     }
 
+    /// The jobs running at this version, by id: each with the session and command that started
+    /// it.
+    pub fn jobs(&self) -> impl ExactSizeIterator<Item = (JobId, &Running)> {
+        self.jobs
+            .iter()
+            .map(|(id, running)| (*id, running.as_ref()))
+    }
+
     /// A BLAKE3 hash of the snapshot: its version, the id the next entity gets, and each entity,
-    /// field by field, each number by its bits.
+    /// field by field, each number by its bits; then, once a job has started, the id the next job
+    /// gets, and each job running, with its session, its command and the version it started at.
+    /// So a document that has never had a job has the digest it had before jobs came (C2.7).
     ///
     /// Equal snapshots have the same digest. Any difference gives another, even 0 for −0, short
     /// of a collision. A document replayed from its journal has the digest it had.
@@ -84,6 +112,16 @@ impl Snapshot {
                 hash.update(handle.as_bytes());
             }
         }
+        if self.next_job > 1 {
+            hash.update(&self.next_job.to_le_bytes());
+            count(&mut hash, self.jobs.len());
+            for (id, running) in &self.jobs {
+                hash.update(&id.get().to_le_bytes());
+                text(&mut hash, &running.session);
+                text(&mut hash, &running.command);
+                hash.update(&running.started.get().to_le_bytes());
+            }
+        }
         Digest(*hash.finalize().as_bytes())
     }
 
@@ -97,6 +135,8 @@ impl Snapshot {
             version: self.version,
             entities: self.entities.clone(),
             next: self.next,
+            jobs: self.jobs.clone(),
+            next_job: self.next_job,
         };
         copy.into_after(transaction)
     }
@@ -109,15 +149,42 @@ impl Snapshot {
         transaction: &Transaction,
     ) -> Result<(Snapshot, Change), Refusal> {
         let edits = &transaction.edits;
-        if edits.is_empty() {
+        if edits.is_empty() && transaction.job.is_none() {
             return Err(Refusal::Empty);
         }
         let version = Version::new(self.version.get() + 1).map_err(|_| Refusal::Exhausted)?;
         let Snapshot {
             mut entities,
             mut next,
+            mut jobs,
+            mut next_job,
             ..
         } = self;
+        let job = match &transaction.job {
+            None => None,
+            Some(JobStep::Start) => {
+                let id = JobId::new(next_job).map_err(|_| Refusal::Exhausted)?;
+                next_job += 1;
+                let running = Running {
+                    session: transaction.session.clone(),
+                    command: transaction.command.clone(),
+                    started: version,
+                };
+                jobs.insert(id, Arc::new(running));
+                Some(job(id, JobStatus::Running, None))
+            }
+            &Some(JobStep::Complete { id }) => {
+                finish(&mut jobs, id, transaction)?;
+                Some(job(id, JobStatus::Completed, None))
+            }
+            Some(JobStep::Fail { id, reason }) => {
+                if !edits.is_empty() {
+                    return Err(Refusal::FailureWithEdits);
+                }
+                finish(&mut jobs, *id, transaction)?;
+                Some(job(*id, JobStatus::Error, Some(reason.clone())))
+            }
+        };
         let mut operations = Vec::with_capacity(edits.len());
         for (index, edit) in edits.iter().enumerate() {
             if !edit.is_finite() {
@@ -176,14 +243,40 @@ impl Snapshot {
             version,
             entities,
             next,
+            jobs,
+            next_job,
         };
         let change = Change {
             version,
             session: transaction.session.clone(),
             command: transaction.command.clone(),
             operations,
+            job,
         };
         Ok((snapshot, change))
+    }
+}
+
+/// The job `id`, as a change shows it.
+fn job(id: JobId, status: JobStatus, reason: Option<String>) -> Job {
+    Job { id, status, reason }
+}
+
+/// Takes the job `id` out of `jobs`, as `transaction` finishes it: if it's running, and if the
+/// transaction carries the names of the command that started it.
+fn finish(
+    jobs: &mut BTreeMap<JobId, Arc<Running>>,
+    id: JobId,
+    transaction: &Transaction,
+) -> Result<(), Refusal> {
+    match jobs.get(&id) {
+        Some(running)
+            if running.session == transaction.session && running.command == transaction.command =>
+        {
+            jobs.remove(&id);
+            Ok(())
+        }
+        _ => Err(Refusal::NoSuchJob { id }),
     }
 }
 
@@ -248,7 +341,21 @@ mod tests {
             command: "c1".into(),
             base: Version::new(0).unwrap(),
             edits,
+            job: None,
         }
+    }
+
+    /// The transaction of `edits` that takes the job a `step`.
+    fn step(step: JobStep, edits: Vec<Edit>) -> Transaction {
+        let job = Some(step);
+        Transaction {
+            job,
+            ..transaction(edits)
+        }
+    }
+
+    fn job(id: u64) -> JobId {
+        JobId::new(id).unwrap()
     }
 
     fn add(kind: &str) -> Edit {
@@ -456,6 +563,83 @@ mod tests {
     }
 
     #[test]
+    fn a_job_starts_and_finishes_in_changes_of_its_own() {
+        let (one, started) = Snapshot::empty()
+            .after(&step(JobStep::Start, vec![]))
+            .unwrap();
+        let running = |id| Some(super::job(id, JobStatus::Running, None));
+        assert_eq!(
+            (started.job, started.operations.len()),
+            (running(job(1)), 0)
+        );
+        let it = Running {
+            session: "s1".into(),
+            command: "c1".into(),
+            started: one.version(),
+        };
+        assert_eq!(one.jobs().collect::<Vec<_>>(), [(job(1), &it)]);
+
+        let complete = JobStep::Complete { id: job(1) };
+        let (two, completed) = one.after(&step(complete, vec![add("mesh")])).unwrap();
+        let done = Some(super::job(job(1), JobStatus::Completed, None));
+        assert_eq!((completed.job, completed.operations.len()), (done, 1));
+        assert_eq!((two.len(), two.jobs().len()), (1, 0));
+
+        // The next job has the next id, and its failure changes nothing else.
+        let (three, _) = two.after(&step(JobStep::Start, vec![])).unwrap();
+        let reason = "not a mesh: no PLY header".to_owned();
+        let fail = JobStep::Fail {
+            id: job(2),
+            reason: reason.clone(),
+        };
+        let (four, failed) = three.after(&step(fail, vec![])).unwrap();
+        let error = Some(super::job(job(2), JobStatus::Error, Some(reason)));
+        assert_eq!((failed.job, failed.operations.len()), (error, 0));
+        assert_eq!((four.len(), four.jobs().len()), (1, 0));
+    }
+
+    #[test]
+    fn a_job_is_finished_once_and_by_its_own_command() {
+        let (one, _) = Snapshot::empty()
+            .after(&step(JobStep::Start, vec![]))
+            .unwrap();
+        let complete = |id| step(JobStep::Complete { id: job(id) }, vec![add("mesh")]);
+        let refused = |transaction: &Transaction| one.after(transaction).unwrap_err();
+        assert_eq!(refused(&complete(2)), Refusal::NoSuchJob { id: job(2) });
+        let others = [
+            Transaction {
+                session: "s2".into(),
+                ..complete(1)
+            },
+            Transaction {
+                command: "c2".into(),
+                ..complete(1)
+            },
+        ];
+        for other in &others {
+            assert_eq!(refused(other), Refusal::NoSuchJob { id: job(1) });
+        }
+        let fail = JobStep::Fail {
+            id: job(1),
+            reason: "no".into(),
+        };
+        assert_eq!(
+            refused(&step(fail, vec![add("mesh")])),
+            Refusal::FailureWithEdits
+        );
+        let (two, _) = one.after(&complete(1)).unwrap();
+        let again = two.after(&complete(1)).unwrap_err();
+        assert_eq!(again, Refusal::NoSuchJob { id: job(1) });
+    }
+
+    #[test]
+    fn a_document_that_never_had_a_job_keeps_the_digest_it_had() {
+        // The empty document's, as C2.7a's core logged it.
+        let before = "abc3989d9994d606a8fb7743e4153b7ea38b9afbc7c6bd001f47cd425050f1d8";
+        assert_eq!(Snapshot::empty().digest().to_string(), before);
+    }
+
+    #[test]
     fn any_difference_gives_another_digest() {
         let handle = |byte| Handle::from_bytes([byte; 32]);
         let data = |name: &str, byte| Edit::SetData {
@@ -496,8 +680,43 @@ mod tests {
                 vec![moved(id(1), 0.0)],
                 vec![moved(id(1), 0.0)],
             ]),
-            made(&[base, vec![add("points")], vec![Edit::Remove { id: id(2) }]]),
+            made(&[
+                base.clone(),
+                vec![add("points")],
+                vec![Edit::Remove { id: id(2) }],
+            ]),
         ];
+        // A job running: whose it is, and when it started; and one that has failed, which leaves
+        // the next job's id.
+        let one = || made(std::slice::from_ref(&base));
+        let moved = |snapshot: Snapshot| {
+            let transaction = transaction(vec![moved(id(1), 0.0)]);
+            snapshot.after(&transaction).unwrap().0
+        };
+        let start = |snapshot: Snapshot, session: &str, command: &str| {
+            let start = Transaction {
+                session: session.into(),
+                command: command.into(),
+                ..step(JobStep::Start, vec![])
+            };
+            snapshot.after(&start).unwrap().0
+        };
+        let fail = JobStep::Fail {
+            id: job(1),
+            reason: "no".into(),
+        };
+        let jobs = [
+            start(one(), "s1", "c1"),
+            start(one(), "s2", "c1"),
+            start(one(), "s1", "c2"),
+            moved(start(one(), "s1", "c1")),
+            start(moved(one()), "s1", "c1"),
+            start(one(), "s1", "c1")
+                .after(&step(fail, vec![]))
+                .unwrap()
+                .0,
+        ];
+        let variants: Vec<Snapshot> = variants.into_iter().chain(jobs).collect();
         let digests: std::collections::HashSet<Digest> =
             variants.iter().map(Snapshot::digest).collect();
         assert_eq!(digests.len(), variants.len(), "{digests:?}");

@@ -416,6 +416,79 @@
     "security": "bearer_sc",
     "@context": "https://www.w3.org/2022/wot/td/v1.1"
   },
+  "jobs": {
+    "id": "urn:uuid:2b170030-3290-57b6-b2d4-06530a722a01",
+    "title": "Jobs",
+    "properties": {
+      "running": {
+        "description": "At the document's latest version, by id. A client that follows the document has them from its snapshot and its changes.",
+        "title": "The jobs running.",
+        "writeOnly": false,
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "description": "A job running.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Its id, from 1.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "session": {
+              "description": "The session whose command started it.",
+              "type": "string"
+            },
+            "command": {
+              "description": "The command's key, which the job's changes carry.",
+              "type": "string"
+            },
+            "started": {
+              "description": "The version of the document its start made.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "id",
+            "session",
+            "command",
+            "started"
+          ]
+        },
+        "forms": [
+          {
+            "href": "/jobs/running",
+            "op": [
+              "readproperty"
+            ]
+          }
+        ]
+      }
+    },
+    "actions": {},
+    "description": "Long work that a command started, such as an import: the command answers at once with the job's id, and the job's start and its finish are the document's changes.",
+    "forms": [
+      {
+        "href": "/jobs/properties",
+        "op": [
+          "readallproperties"
+        ]
+      }
+    ],
+    "base": "http://localhost:5000/",
+    "securityDefinitions": {
+      "bearer_sc": {
+        "description": "A bearer token (RFC 6750)",
+        "scheme": "bearer",
+        "in": "header",
+        "name": "Authorization",
+        "format": "opaque"
+      }
+    },
+    "security": "bearer_sc",
+    "@context": "https://www.w3.org/2022/wot/td/v1.1"
+  },
   "subscription": {
     "id": "urn:uuid:3b454798-982a-55fd-9c15-1c7fbf18c563",
     "title": "Subscription",

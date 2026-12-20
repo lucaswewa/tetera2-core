@@ -23,6 +23,12 @@
 //! - **Clients follow it** as it changes ([`Follower`]): the writer retains the changes it
 //!   applied last, each in the protocol's JSON, so that a client that reconnects resumes where
 //!   it left off ([`RETAINED`]). The journal's replay retains them again.
+//! - **Jobs** are long work that a command starts, such as an import ([`Document::run_job`]).
+//!   The command answers at once, with the job's id, and the job's start and its finish are
+//!   transactions, so their changes carry them to every client that follows the document, and
+//!   the journal keeps them ([`JobStep`]). A snapshot lists the jobs running at its version.
+//!   One that was running when the core stopped fails as the journal is replayed
+//!   ([`STOPPED`]).
 //! - **A snapshot** is the entities at one version ([`Snapshot`]). It never changes, and its
 //!   readers share it. Each entity is in an `Arc` of its own, copied when a transaction changes
 //!   it, so a version copies only the entities its transaction changes and shares the rest with
@@ -41,14 +47,16 @@ mod writer;
 #[cfg(test)]
 mod properties;
 
-pub use tetera2_protocol::scene::{Change, Data, Entity, Material, Operation, Transform};
-pub use tetera2_protocol::{EntityId, Handle, Version};
+pub use tetera2_protocol::scene::{
+    Change, Data, Entity, Job, JobStatus, Material, Operation, Transform,
+};
+pub use tetera2_protocol::{EntityId, Handle, JobId, Version};
 
-pub use journal::{JournalError, Replay};
+pub use journal::{JournalError, Replay, STOPPED};
 pub use recent::WINDOW;
 pub use retained::{Batch, RETAINED, RETAINED_BYTES};
-pub use snapshot::{Digest, Snapshot};
-pub use transaction::{Applied, Edit, Refusal, Transaction};
+pub use snapshot::{Digest, Running, Snapshot};
+pub use transaction::{Applied, Edit, JobStep, Refusal, Transaction};
 pub use writer::{Document, Follower, QUEUE};
 
 /// The transform that leaves an entity where its data puts it.

@@ -15,7 +15,7 @@ publish = false
 [workspace.dependencies]
 # By tag (tetera2's ADR-0003, decision 9).
 teta-wot = { git = "https://github.com/lucaswewa/teta-wot", tag = "v0.3.0" }
-tetera2-protocol = { git = "https://github.com/lucaswewa/tetera2-protocol", tag = "v0.1.0" }
+tetera2-protocol = { git = "https://github.com/lucaswewa/tetera2-protocol", tag = "v0.1.1" }
 
 tetera2-content = { path = "crates/tetera2-content" }
 tetera2-document = { path = "crates/tetera2-document" }

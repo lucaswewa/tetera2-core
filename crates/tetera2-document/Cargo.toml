@@ -18,6 +18,8 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
 proptest.workspace = true
+# A test's bound on what it waits for.
+tokio = { workspace = true, features = ["time"] }
 
 [lints]
 workspace = true

@@ -29,6 +29,7 @@ fn add(command: &str) -> Transaction {
             },
             data: Data::new(),
         }],
+        job: None,
     }
 }
 

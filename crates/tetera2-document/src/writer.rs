@@ -1,5 +1,6 @@
 //! The writer: one task, which applies transactions in the order they come, and the handle to it.
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,8 +10,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::journal::{Journal, JournalError, Replay};
 use crate::recent::{Recent, Seen, WINDOW};
 use crate::retained::{self, Batch, Retained};
-use crate::transaction::{Applied, Refusal, Transaction};
-use crate::{Snapshot, Version};
+use crate::transaction::{Applied, Edit, JobStep, Refusal, Transaction};
+use crate::{Change, Snapshot, Version};
 
 /// How many transactions may wait for the writer. Past it, [`Document::apply`] waits for room,
 /// and [`Document::try_apply`] refuses with [`Refusal::Busy`].
@@ -154,6 +155,69 @@ impl Document {
         answered.await.map_err(|_| Refusal::Stopped)?
     }
 
+    /// Starts the job that `transaction`, a command, asks for, and runs `work` until it's done:
+    /// at once, the start's acknowledgement, whose [`Applied::job`] names the job.
+    ///
+    /// - **Its start** is the command's transaction, as [`JobStep::Start`], sent as
+    ///   [`Document::try_apply`] sends it. Its change names the job, running, for every client
+    ///   that follows the document.
+    /// - **Its finish** is a transaction of its own, once `work` ends, under the command's
+    ///   names: the edits `work` gives, as [`JobStep::Complete`], or why it failed, as
+    ///   [`JobStep::Fail`], which changes nothing. Edits that the document refuses fail it, and
+    ///   so does a panic. The finish waits for room in the queue rather than being refused.
+    /// - **Sent again,** while the writer remembers it, the command is answered as it was the
+    ///   first time, and `work` isn't run again.
+    /// - **If the core stops** before the job finishes, it fails when the document is opened
+    ///   again ([`STOPPED`](crate::STOPPED)).
+    pub async fn run_job<W>(
+        &self,
+        mut transaction: Transaction,
+        work: W,
+    ) -> Result<Applied, Refusal>
+    where
+        W: Future<Output = Result<Vec<Edit>, String>> + Send + 'static,
+    {
+        transaction.job = Some(JobStep::Start);
+        let started = self.try_apply(transaction).await?;
+        if !started.repeat {
+            let (document, change) = (self.clone(), Arc::clone(&started.change));
+            tokio::spawn(async move {
+                // In a task of its own, so that a panic fails the job rather than leaving it
+                // running.
+                let outcome = tokio::spawn(work)
+                    .await
+                    .unwrap_or_else(|_| Err("the job panicked".into()));
+                document.finish(&change, outcome).await;
+            });
+        }
+        Ok(started)
+    }
+
+    /// Sends the finish of the job that `started` started, based on its version: `outcome`'s
+    /// edits, or its failure. If the document refuses the edits, the job fails with the reason.
+    /// A failure is refused only by a writer that has stopped, or whose journal can't be
+    /// written: then the job fails when the document is opened again.
+    async fn finish(&self, started: &Change, outcome: Result<Vec<Edit>, String>) {
+        let id = started.job.as_ref().expect("a job's start names it").id;
+        let finish = |edits, job| Transaction {
+            session: started.session.clone(),
+            command: started.command.clone(),
+            base: started.version,
+            edits,
+            job: Some(job),
+        };
+        let reason = match outcome {
+            Ok(edits) => match self.apply(finish(edits, JobStep::Complete { id })).await {
+                Ok(_) => return,
+                Err(refusal) => refusal.to_string(),
+            },
+            Err(reason) => reason,
+        };
+        let _ = self
+            .apply(finish(Vec::new(), JobStep::Fail { id, reason }))
+            .await;
+    }
+
     /// Applies `transaction` as [`Document::apply`] does, unless the queue is full: then it's
     /// refused with [`Refusal::Busy`], unsent, rather than waiting for room. A client's command
     /// is sent this way, so that a flood of them is refused rather than kept waiting.
@@ -243,8 +307,12 @@ impl Writer {
     /// again is answered as it was the first time, and makes no version; an id sent again with
     /// other edits is refused. As it's the only code that applies a transaction, a command sent
     /// twice at once is still applied once: the second waits in the queue behind the first.
+    ///
+    /// A job's finish is the core's own, under the names of the command that started the job:
+    /// the window neither finds it nor remembers it.
     async fn answer(&mut self, transaction: Transaction) -> Result<Applied, Refusal> {
-        match self.recent.find(&transaction) {
+        let command = transaction.is_command();
+        match command.then(|| self.recent.find(&transaction)).flatten() {
             Some(Seen::Same(change)) => {
                 return Ok(Applied {
                     change,
@@ -269,7 +337,9 @@ impl Writer {
             published.snapshot = Arc::clone(&self.latest);
             published.retained.push(change.version, json);
         });
-        self.recent.remember(transaction, Arc::clone(&change));
+        if command {
+            self.recent.remember(transaction, Arc::clone(&change));
+        }
         Ok(Applied {
             change,
             repeat: false,
@@ -320,6 +390,7 @@ mod tests {
                 },
                 data: Data::new(),
             }],
+            job: None,
         }
     }
 
