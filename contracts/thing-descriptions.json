@@ -1,4 +1,23 @@
 {
+  "content": {
+    "id": "urn:uuid:97d8c6f1-438f-5c69-8b5f-4c437da1261a",
+    "title": "Content",
+    "properties": {},
+    "actions": {},
+    "description": "Clients fetch content by its handle on a socket of their own, by priority, and cancel what they no longer want.",
+    "base": "http://localhost:5000/",
+    "securityDefinitions": {
+      "bearer_sc": {
+        "description": "A bearer token (RFC 6750)",
+        "scheme": "bearer",
+        "in": "header",
+        "name": "Authorization",
+        "format": "opaque"
+      }
+    },
+    "security": "bearer_sc",
+    "@context": "https://www.w3.org/2022/wot/td/v1.1"
+  },
   "document": {
     "id": "urn:uuid:4cbe7ab1-015e-5ed8-9492-07631d5e3b13",
     "title": "Document",

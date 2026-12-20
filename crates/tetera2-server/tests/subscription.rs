@@ -5,35 +5,13 @@
 mod common;
 
 use std::net::TcpStream;
-use std::time::Duration;
 
-use common::{Folder, STOPPED_WITHIN, Server, add, command, request, token};
+use common::{Folder, STOPPED_WITHIN, Server, add, closed, command, connect, request, token};
 use serde_json::{Value, json};
-use tungstenite::client::IntoClientRequest;
-use tungstenite::handshake::HandshakeError;
 use tungstenite::{Message, WebSocket};
 
-/// How long a test waits for a message before it fails.
-const READ_WITHIN: Duration = Duration::from_secs(10);
-
-/// A socket on the subscription of the server on `port`, with `headers` in the upgrade request:
-/// or the status it's refused with.
-fn connect(port: u16, headers: &[(&'static str, &str)]) -> Result<WebSocket<TcpStream>, u16> {
-    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(READ_WITHIN)).unwrap();
-    let url = format!("ws://127.0.0.1:{port}/subscription/socket");
-    let mut upgrade = url.into_client_request().unwrap();
-    for (name, value) in headers {
-        upgrade.headers_mut().insert(*name, value.parse().unwrap());
-    }
-    match tungstenite::client(upgrade, stream) {
-        Ok((socket, _)) => Ok(socket),
-        Err(HandshakeError::Failure(tungstenite::Error::Http(refused))) => {
-            Err(refused.status().as_u16())
-        }
-        Err(e) => panic!("{e}"),
-    }
-}
+/// The subscription's socket.
+const SOCKET: &str = "/subscription/socket";
 
 /// Sends `message`, in JSON.
 fn say(socket: &mut WebSocket<TcpStream>, message: &Value) {
@@ -53,15 +31,6 @@ fn subscribe(socket: &mut WebSocket<TcpStream>, topic: &str, since: Option<u64>)
 fn next(socket: &mut WebSocket<TcpStream>) -> Value {
     match socket.read().unwrap() {
         Message::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
-        other => panic!("{other:?}"),
-    }
-}
-
-/// How the server closes `socket`: its close frame's code, or none if the connection just ends.
-fn closed(socket: &mut WebSocket<TcpStream>) -> Option<u16> {
-    match socket.read() {
-        Ok(Message::Close(frame)) => frame.map(|frame| frame.code.into()),
-        Err(tungstenite::Error::Io(_) | tungstenite::Error::ConnectionClosed) => None,
         other => panic!("{other:?}"),
     }
 }
@@ -91,10 +60,10 @@ fn a_client_follows_the_document_and_resumes_after_its_socket_is_killed() {
 
     // A page from another origin can't open it, though no token is asked for.
     let page = [("Origin", "http://example.com")];
-    assert_eq!(connect(port, &page).err(), Some(403));
+    assert_eq!(connect(port, SOCKET, &page).err(), Some(403));
 
     // A client with nothing yet is sent a snapshot, which it fetches.
-    let mut socket = connect(port, &[]).unwrap();
+    let mut socket = connect(port, SOCKET, &[]).unwrap();
     subscribe(&mut socket, "scene", None);
     let snapshot = next(&mut socket);
     assert_eq!(
@@ -120,14 +89,14 @@ fn a_client_follows_the_document_and_resumes_after_its_socket_is_killed() {
     // Its socket killed, the client misses a change, then resumes after the last it applied.
     drop(socket);
     command(port, &[], "add_entity", &add("k2"));
-    let mut socket = connect(port, &[]).unwrap();
+    let mut socket = connect(port, SOCKET, &[]).unwrap();
     subscribe(&mut socket, "scene", Some(1));
     assert_eq!(versions(&next(&mut socket)), [2], "only the later change");
     command(port, &[], "add_entity", &add("k3"));
     assert_eq!(versions(&next(&mut socket)), [3]);
 
     // Up to date, it's told so at once.
-    let mut doc = connect(port, &[]).unwrap();
+    let mut doc = connect(port, SOCKET, &[]).unwrap();
     subscribe(&mut doc, "doc", Some(3));
     assert_eq!(versions(&next(&mut doc)), Vec::<u64>::new());
 }
@@ -143,7 +112,7 @@ fn managed_a_socket_authenticates_with_its_first_message_and_a_stop_closes_it() 
     let port = ready.port;
 
     // As a browser does: its token in its first message.
-    let mut browser = connect(port, &[]).unwrap();
+    let mut browser = connect(port, SOCKET, &[]).unwrap();
     say(
         &mut browser,
         &json!({"authorization": format!("Bearer {token}")}),
@@ -152,15 +121,15 @@ fn managed_a_socket_authenticates_with_its_first_message_and_a_stop_closes_it() 
     assert_eq!(versions(&next(&mut browser)), Vec::<u64>::new());
 
     // Another token is refused: in the first message, or in the upgrade request.
-    let mut stranger = connect(port, &[]).unwrap();
+    let mut stranger = connect(port, SOCKET, &[]).unwrap();
     say(&mut stranger, &json!({"authorization": "Bearer another"}));
     assert_eq!(closed(&mut stranger), Some(1008));
     let another = [("Authorization", "Bearer another")];
-    assert_eq!(connect(port, &another).err(), Some(401));
+    assert_eq!(connect(port, SOCKET, &another).err(), Some(401));
 
     // With it in the upgrade request, the first message is the subscribe.
     let bearer = format!("Bearer {token}");
-    let mut program = connect(port, &[("Authorization", &bearer)]).unwrap();
+    let mut program = connect(port, SOCKET, &[("Authorization", &bearer)]).unwrap();
     subscribe(&mut program, "scene", Some(0));
     assert_eq!(versions(&next(&mut program)), Vec::<u64>::new());
     command(

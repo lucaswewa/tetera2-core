@@ -32,7 +32,7 @@ use serde_json::Value;
 use teta_wot::http::axum::Extension;
 use teta_wot::http::axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use teta_wot::http::{Endpoint, FirstMessageAuth, ShutdownToken};
-use teta_wot::{EndpointSpec, Principal, Thing, ThingDefinition};
+use teta_wot::{EndpointSpec, Thing, ThingDefinition};
 use tetera2_content::{Handle, Store};
 use tetera2_document::{Batch, Document, Entity, Follower, Snapshot, Version};
 use tetera2_protocol::subscription::{
@@ -40,14 +40,11 @@ use tetera2_protocol::subscription::{
 };
 use tetera2_things::ANONYMOUS;
 
+use crate::admission::{Admission, CLOSE_TIMEOUT};
 use crate::sessions::DOCUMENT;
 
 /// The most a client's message may be: its `subscribe`, or its token before it.
 const MESSAGE: usize = 64 << 10;
-
-/// How long what ends a subscription may take to send, with the close after it: a client that
-/// has stopped reading never takes them.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The `subscription` Thing: the WebSocket on which clients follow the document.
 pub struct Subscription {
@@ -63,11 +60,7 @@ impl Thing for Subscription {
                   shutdown: ShutdownToken,
                   deferred: Option<Extension<FirstMessageAuth>>| {
                 let thing = Arc::clone(&thing);
-                // The request's session, unless its first message is to say.
-                let admission = match deferred {
-                    Some(Extension(deferred)) => Admission::Deferred(deferred),
-                    None => Admission::Checked(Principal::current()),
-                };
+                let admission = Admission::of(deferred);
                 async move {
                     upgrade
                         .max_message_size(MESSAGE)
@@ -90,12 +83,6 @@ impl Thing for Subscription {
     }
 }
 
-/// Who the client is: checked with the upgrade request, or to be, with its first message.
-enum Admission {
-    Checked(Principal),
-    Deferred(FirstMessageAuth),
-}
-
 /// Serves a client's socket, once it's authenticated.
 async fn serve(
     mut socket: WebSocket,
@@ -103,18 +90,8 @@ async fn serve(
     shutdown: ShutdownToken,
     admission: Admission,
 ) {
-    let principal = match admission {
-        Admission::Checked(principal) => principal,
-        Admission::Deferred(deferred) => {
-            let checked = tokio::select! {
-                checked = deferred.authenticate(&mut socket) => checked,
-                () = shutdown.cancelled() => None,
-            };
-            let Some(principal) = checked else {
-                return;
-            };
-            principal
-        }
+    let Some(principal) = admission.principal(&mut socket, &shutdown).await else {
+        return;
     };
     let session = principal.id().unwrap_or(ANONYMOUS);
     thing

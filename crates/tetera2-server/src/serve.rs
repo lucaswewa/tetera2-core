@@ -13,6 +13,7 @@ use tetera2_things::{API_VERSION, System};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+use crate::content::Content;
 use crate::data;
 use crate::sessions::Sessions;
 use crate::subscription::Subscription;
@@ -117,10 +118,12 @@ pub struct Options {
 ///    the API's docs stay public, so that clients can learn what to send.
 ///
 /// The `document` Thing's commands go to the writer of [`Options::document`], which the
-/// `subscription` Thing's clients follow.
+/// `subscription` Thing's clients follow. The `content` Thing's clients fetch the store's content
+/// on sockets of their own.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
     let subscription = Subscription::new(&options.document, options.store.clone());
+    let content = Content::new(options.store.clone(), sessions.clone());
     let mut builder = ThingServer::builder()
         // The API's version, not the release's: the contracts change only when the API does.
         .api_info(API_TITLE, API_VERSION)
@@ -130,6 +133,7 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .thing("system", System::default())
         .thing("document", tetera2_things::Document::default())
         .thing("subscription", subscription)
+        .thing("content", content)
         .service(Arc::new(options.document));
     if let Some(token) = options.token {
         sessions.add(&token);

@@ -50,6 +50,15 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **A stop closes the sockets** (1001), rather than waiting for them.
   - **Each snapshot stays in the content store** until garbage collection comes (C4.7).
   - **The contracts** have the `subscription` Thing's Description, and `GET /subscription/socket` in the OpenAPI document.
+- **The data socket,** `GET /content/socket`, the `content` Thing's WebSocket: a client asks for content by its handle, cancels what it no longer wants, and gets it back, on a socket of its own ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decisions 1 and 5). Its messages are tetera2-protocol 0.1's binary frames: requests and cancellations, and responses.
+  - **Its token** goes as the subscription's does: in the upgrade request, or in the first message.
+  - **Each connection's requests are answered the highest priority first,** and of equal ones the earliest, one at a time. The next is chosen among all the requests that have come.
+  - **A request cancelled before its content is sent** is answered `cancelled`, ahead of any content, and its content is never sent. A request being sent can't be cancelled.
+  - **Content its session may not read is `not-found`,** as content the core hasn't is. Content the core can't read is `failed`.
+  - **Its socket is closed** on a frame it can't read, or a request whose id is in flight (1002); a text message (1003); more than 65,536 requests in flight (1008); and at a stop (1001).
+  - **Content is read and framed off the async threads,** and the socket goes on taking the client's frames while it reads and sends: a cancellation takes its request out of the queue at once, even behind a large response.
+  - **A large response doesn't hold up commands:** in its test, their median was under 2 ms while a 200 MB response waited unread, and while it was read.
+  - **The contracts** have the `content` Thing's Description, and `GET /content/socket` in the OpenAPI document.
 
 ## [0.1.0] - 2026-12-19
 
