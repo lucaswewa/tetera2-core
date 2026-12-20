@@ -51,7 +51,7 @@ fn a_job_running_when_the_server_stopped_fails_as_it_starts_again() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     // As a server left it, stopped as the command `import` ran its job.
     let start = json!({"version": 1, "session": "anonymous", "command": "import", "base": 0,
-        "edits": [], "job": "start"});
+        "edits": [], "job": {"start": {"import": {"upload": "…", "format": "ply"}}}});
     fs::write(&path, format!("{start}\n")).unwrap();
     let server = Server::start(&["--listen", "127.0.0.1:0"], &local.0);
     let port = server.listening();

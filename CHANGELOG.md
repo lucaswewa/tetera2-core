@@ -15,7 +15,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - Any other session gets `404`, as for content the core hasn't, so that it can't learn by a hash what the core holds.
   - It's cached as immutable, `private`, with the handle as its `ETag`. `If-None-Match` gets `304`, after the read check.
   - A path that isn't 64 lowercase hex digits gets `400`.
-  - Every session may read the core's document, and so the content it refers to: the subscription's snapshots. With `--listen`, the anonymous session too.
+  - Every session may read the core's document, and so the content it refers to: the subscription's snapshots, and imported meshes. With `--listen`, the anonymous session too.
 - **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
 - **`--data-root <folder>`,** with either mode: where the core keeps its data, its content store and the document's journal. By default, `%LOCALAPPDATA%\tetera2\data\`.
 - **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
@@ -24,7 +24,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **A refused transaction changes nothing.** It's refused if it has no edits, if an edit names an entity that the document hasn't, or if it holds a number that JSON can't carry.
   - **One writer task** applies transactions in the order they come. It publishes each version's snapshot before it answers, so a version that's been acknowledged can already be read.
   - **A snapshot never changes,** and its readers share it. Each entity is in an `Arc` of its own, so a version copies only the entities that its transaction changes.
-- **Commands,** the `document` Thing's actions ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decisions 2 and 6): `add_entity`, `remove_entity`, `set_transform` and `set_material`, each a transaction of one edit. Each one's input is a JSON Schema in its Thing Description, which teta-wot checks before the command is sent: an input it doesn't allow gets `422`.
+- **Commands,** the `document` Thing's actions ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decisions 2 and 6): `add_entity`, `remove_entity`, `set_transform` and `set_material`, each a transaction of one edit; and `import`, a job, below. Each one's input is a JSON Schema in its Thing Description, which teta-wot checks before the command is sent: an input it doesn't allow gets `422`.
   - **Each command has a key,** from 1 to 128 characters, such as a UUID: its id, which its change carries. The writer remembers the last 10,000 commands it applied, by session and key. Sent again with its key, a command is answered as it was the first time, and makes no version; the key sent again with another command is refused.
   - **Each says the version it was based on,** which the writer keeps with it. Stale commands are refused from C3.3.
   - **The acknowledgement is the version the command made,** its invocation's output: `{"version"}`, and for `add_entity` also the entity's `id`.
@@ -32,7 +32,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **A refused command changes nothing,** and its invocation ends with the document's reason, such as an entity the document hasn't.
   - **A command is its session's:** managed, the desktop app's; with `--listen`, every client's is one session, `anonymous`.
   - **Its numbers are read as they were written,** to the last bit: serde_json's `float_roundtrip`. Without it, one number in ten between −1000 and 1000 was read a bit off.
-  - **The contracts** have the `document` Thing's Description, and its four commands' routes in the OpenAPI document.
+  - **The contracts** have the `document` Thing's Description, and its commands' routes in the OpenAPI document.
 - **The journal,** `journal.jsonl` in the data root ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md): a command is journaled).
   - **Each command the document applies is one JSON line:** the version it made, its session, its key, the version it was based on, and its edits.
   - **The line is on disk before the command is acknowledged:** written and flushed, then the version published, then the acknowledgement sent. A command takes about 0.9 ms with it here, most of it the flush.
@@ -60,20 +60,31 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **A large response doesn't hold up commands:** in its test, their median was under 2 ms while a 200 MB response waited unread, and while it was read.
   - **The contracts** have the `content` Thing's Description, and `GET /content/socket` in the OpenAPI document.
 - **Uploads,** `POST /content/upload`, the `content` Thing's other endpoint: a file's bytes become content, and the answer is its handle, `{"handle": "…"}` ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), rule 2).
-  - **Nothing else changes:** the document makes no version, and no document refers to the content, so no session may read it until a command commits it.
+  - **Nothing else changes:** the document makes no version, and no document refers to the content, so no session may read it back.
+  - **It's its session's:** only that session's commands may use it, such as `import`, while the core runs. After a restart, a file is uploaded again: the same bytes are put once.
   - **The same bytes get the same handle,** whoever sent them first.
   - **Up to 1 GiB.** A body larger is refused with `413`: before it's read when its `Content-Length` says so, otherwise as soon as it runs past. A body cut off is `400`.
   - **Managed, its token** goes in the `Authorization` header, which a browser's `fetch` can set. Another origin's page is refused with `403`, before anything is put.
   - **The store copies a blob for memory only when it keeps it,** outside the lock that its readers wait for.
-- **Jobs,** a command's long work, such as an import ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 2). No command starts one yet: C2.8's import is the first.
+- **Jobs,** a command's long work, such as an import ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 2).
   - **The command answers at once,** with its job's id, from 1 and never twice, while the job runs on.
-  - **Its start and its finish are the document's changes,** each under the command's session and key, with the job as it is after it: `running`; then `completed`, with what it made, or `error`, with why, which changes nothing else. So a client that follows the document misses neither, and the journal keeps both, in a line's `job`: `"start"`, `{"complete": {"id"}}` or `{"fail": {"id", "reason"}}`.
+  - **Its start and its finish are the document's changes,** each under the command's session and key, with the job as it is after it: `running`; then `completed`, with what it made, or `error`, with why, which changes nothing else. So a client that follows the document misses neither, and the journal keeps both, in a line's `job`: `{"start": …}`, with what its command asked of it, `{"complete": {"id"}}` or `{"fail": {"id", "reason"}}`.
   - **A snapshot lists the jobs running** at its version, in `jobs`. With none, it leaves `jobs` out, as a 0.1.0 core did: the same entities are then the same content.
   - **A job whose work fails, panics, or makes edits that the document refuses** fails, with the reason.
-  - **Sent again with its key,** the command is answered with its job's start, and its work isn't run again. A job's finish is the core's, not a command: the writer's window doesn't keep it.
+  - **Sent again with its key,** the command is answered with its job's start, and its work isn't run again. Its key sent with something else asked of its job is refused, as any command's is. A job's finish is the core's, not a command: the writer's window doesn't keep it.
   - **A job that was running when the core stopped fails** as the journal is replayed, before the server listens: "the core stopped before the job finished", its failure the journal's next line. The server logs how many.
   - **The `jobs` Thing** lists the jobs running, `GET /jobs/running`: each one's id, the session and command that started it, and the version its start made. Priorities, progress and cancellation come in C4.1.
   - **The contracts** have the `jobs` Thing's Description, and `GET /jobs/running` in the OpenAPI document.
+- **Imports,** the command `import`, the first job: a file the session uploaded, `{"upload": "<its handle>", "format": "ply"}`, or `stl` or `obj`, becomes a `mesh` entity ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decisions 2 and 8). Its output is the job's id, and the version its start made.
+  - **The formats,** in `tetera2-io`: PLY 1.0, ASCII and binary in either byte order; STL, binary and ASCII; and Wavefront's OBJ. A polygon becomes a fan of triangles, and what a mesh doesn't need is read past: colours, texture coordinates, groups, materials.
+  - **A file that isn't a mesh of its format fails the job,** with why and where, such as `not a PLY mesh: its face 6 of 6: vertex 8, but the file has 8`, and changes nothing else. So does a file that isn't the session's upload.
+  - **The normals are the file's,** or computed: each corner's from the triangles around its vertex that face within 30° of its own, VTK's `vtkPolyDataNormals`'s feature angle, weighted by their areas. A smooth surface stays smooth, and a cube's edges stay sharp. Triangles of no area are left out.
+  - **The mesh is tetera2-protocol's,** of one level of detail, the file's: clusters of at most 8,192 triangles, meshoptimizer's spatial clusters, so that each is a compact part of the mesh, with its box. Each is compressed with the protocol's codecs, some 50 KB.
+  - **It's kept near its origin,** as its positions are `f32`: a mesh farther from the origin than it is long is moved there, and the entity's transform puts it back where the file has it.
+  - **The entity's data names its mesh,** `{"mesh": "…"}`, whose frame lists its clusters' handles, and its material is a light grey. The document refers to the mesh and to each cluster before the job's finish commits the entity, so a client can fetch them as soon as it sees it: on the data socket, or at `/data/{hash}`.
+  - **The store's references are in memory,** so at each start, before the server listens, the document refers again to its entities' content, and the server logs how many blobs.
+  - **Parsed off the async threads,** so that commands go on as a file is read.
+  - **The contracts** have `import`, its input's schema and its output.
 
 ### Changed
 

@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use serde_json::{Value, json};
 use tetera2_document::{
     Change, Data, Document, Edit, EntityId, Follower, IDENTITY, Job, JobId, JobStatus, Material,
-    Transaction, Version,
+    Refusal, Transaction, Version,
 };
 use tokio::sync::oneshot;
 
@@ -20,6 +21,11 @@ fn command(key: &str) -> Transaction {
         edits: vec![],
         job: None,
     }
+}
+
+/// What the commands ask of their jobs.
+fn asked() -> Value {
+    json!({"import": {"file": "cube.ply"}})
 }
 
 fn add() -> Edit {
@@ -63,7 +69,10 @@ async fn a_job_is_answered_at_once_and_its_finish_is_a_change_of_its_own() {
     let mut follower = document.follow();
     let (finish, finished) = oneshot::channel();
     let work = async move { finished.await.unwrap_or_else(|_| Err("dropped".into())) };
-    let started = document.run_job(command("k1"), work).await.unwrap();
+    let started = document
+        .run_job(command("k1"), asked(), work)
+        .await
+        .unwrap();
     assert_eq!(started.change.job, job(1, JobStatus::Running, None));
     assert_eq!(started.job(), Some(JobId::new(1).unwrap()));
     assert_eq!(
@@ -87,14 +96,14 @@ async fn a_job_that_fails_panics_or_makes_edits_refused_changes_nothing_but_says
     let mut follower = document.follow();
     let reason = "not a mesh: no PLY header";
     document
-        .run_job(command("k1"), async { Err(reason.to_owned()) })
+        .run_job(command("k1"), asked(), async { Err(reason.to_owned()) })
         .await
         .unwrap();
     let failed = change(&mut follower, 2).await;
     assert_eq!(failed.job, job(1, JobStatus::Error, Some(reason)));
 
     document
-        .run_job(command("k2"), async { panics() })
+        .run_job(command("k2"), asked(), async { panics() })
         .await
         .unwrap();
     let panicked = change(&mut follower, 4).await;
@@ -107,7 +116,10 @@ async fn a_job_that_fails_panics_or_makes_edits_refused_changes_nothing_but_says
         id: EntityId::new(7).unwrap(),
     };
     let work = async move { Ok(vec![add(), remove]) };
-    document.run_job(command("k3"), work).await.unwrap();
+    document
+        .run_job(command("k3"), asked(), work)
+        .await
+        .unwrap();
     let refused = change(&mut follower, 6).await;
     let why = "edit 1 names entity 7, which the document hasn't";
     assert_eq!(refused.job, job(3, JobStatus::Error, Some(why)));
@@ -117,7 +129,8 @@ async fn a_job_that_fails_panics_or_makes_edits_refused_changes_nothing_but_says
 }
 
 #[tokio::test]
-async fn a_job_sent_again_is_answered_as_it_was_and_not_run_again() {
+async fn a_job_sent_again_is_answered_as_it_was_and_not_run_again_but_its_key_with_another_is_refused()
+ {
     let document = Document::start();
     let mut follower = document.follow();
     let (finish, finished) = oneshot::channel::<()>();
@@ -125,11 +138,14 @@ async fn a_job_sent_again_is_answered_as_it_was_and_not_run_again() {
         let _ = finished.await;
         Ok(vec![add()])
     };
-    let first = document.run_job(command("k1"), work).await.unwrap();
+    let first = document
+        .run_job(command("k1"), asked(), work)
+        .await
+        .unwrap();
     let ran = Arc::new(AtomicBool::new(false));
     let again = || {
         let ran = Arc::clone(&ran);
-        document.run_job(command("k1"), async move {
+        document.run_job(command("k1"), asked(), async move {
             ran.store(true, Ordering::SeqCst);
             Ok(vec![])
         })
@@ -145,4 +161,10 @@ async fn a_job_sent_again_is_answered_as_it_was_and_not_run_again() {
     assert_eq!(done.change, first.change, "still answered with its start");
     assert!(!ran.load(Ordering::SeqCst), "the work sent again never ran");
     assert_eq!(document.snapshot().version().get(), 2);
+
+    // The key sent again with something else asked of its job is another command.
+    let other = json!({"import": {"file": "sphere.ply"}});
+    let reused = document.run_job(command("k1"), other, async { Ok(vec![]) });
+    let version = Version::new(1).unwrap();
+    assert_eq!(reused.await.unwrap_err(), Refusal::Reused { version });
 }

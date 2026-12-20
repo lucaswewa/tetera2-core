@@ -25,9 +25,7 @@ use teta_wot::server::{Authenticator, Rejection, Security};
 use teta_wot::td::SecurityScheme;
 use tetera2_content::DocumentId;
 
-/// The core's document, the one there is until tetera2's sessions come (C8.1): the content it
-/// refers to, which every session may read, is the subscription's snapshots.
-pub const DOCUMENT: DocumentId = DocumentId(0);
+pub use tetera2_things::DOCUMENT;
 
 /// The sessions, shared by the routes and teta-wot's authentication. A copy is the same
 /// sessions.
@@ -79,8 +77,8 @@ impl Sessions {
         documents
     }
 
-    /// Lets the session `id` read `document`. Only the test routes do, until documents refer to
-    /// content.
+    /// Lets the session `id` read `document`. Only the test routes do, until tetera2's sessions
+    /// come (C8.1).
     #[cfg(feature = "testing")]
     pub fn let_read(&self, id: &str, document: DocumentId) {
         let mut all = self.all.write().unwrap_or_else(PoisonError::into_inner);

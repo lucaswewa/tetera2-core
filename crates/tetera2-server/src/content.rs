@@ -41,7 +41,7 @@ use teta_wot::http::{Endpoint, FirstMessageAuth, ShutdownToken};
 use teta_wot::{EndpointSpec, Thing, ThingDefinition};
 use tetera2_content::{DocumentId, Handle, Store};
 use tetera2_protocol::data::{ClientFrame, Request, Response, Status};
-use tetera2_things::ANONYMOUS;
+use tetera2_things::{ANONYMOUS, Uploads};
 
 use crate::admission::{Admission, CLOSE_TIMEOUT};
 use crate::sessions::Sessions;
@@ -57,8 +57,8 @@ pub struct Content {
     /// Where content is read from. None in the contracts' server alone, which serves nothing:
     /// every request is `not-found` there.
     source: Option<Arc<dyn Source>>,
-    /// Where uploads are put: the same store, or none.
-    store: Option<Arc<Store>>,
+    /// The uploads, put in the same store, or none.
+    uploads: Option<Arc<Uploads>>,
     sessions: Sessions,
 }
 
@@ -296,14 +296,14 @@ impl Content {
     pub fn new(store: Option<Arc<Store>>, sessions: Sessions) -> Content {
         Content {
             source: store.clone().map(|store| store as Arc<dyn Source>),
-            store,
+            uploads: store.map(|store| Arc::new(Uploads::new(store))),
             sessions,
         }
     }
 
-    /// Where uploads are put.
-    pub fn store(&self) -> Option<Arc<Store>> {
-        self.store.clone()
+    /// Its uploads, which the commands read: none without a store.
+    pub fn uploads(&self) -> Option<Arc<Uploads>> {
+        self.uploads.clone()
     }
 
     /// Serves the session's connection until the client goes or is refused, or the server
@@ -668,7 +668,7 @@ mod tests {
         };
         let thing = Arc::new(Content {
             source: Some(Arc::new(held) as Arc<dyn Source>),
-            store: None,
+            uploads: None,
             sessions: Sessions::default(),
         });
         Holding { thing, starts, go }

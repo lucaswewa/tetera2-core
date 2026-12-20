@@ -138,6 +138,93 @@
         },
         "synchronous": false
       },
+      "import": {
+        "description": "It's a job: the output is the job's id, and the version its start made. Its finish is a\nchange of its own: `completed`, with the entity it added, or `error`, with why, such as a\nfile that isn't of its format, which changes nothing else. The entity's data names its\nmesh, `{\"mesh\": \"…\"}`, whose clusters the renderer fetches, and its transform puts the\nmesh where the file has it.",
+        "title": "Import a file this session uploaded: a mesh, PLY, STL or OBJ, becomes a `mesh` entity.",
+        "forms": [
+          {
+            "href": "/document/import",
+            "op": [
+              "invokeaction"
+            ]
+          },
+          {
+            "href": "/action_invocations/{id}",
+            "op": [
+              "queryaction",
+              "cancelaction"
+            ]
+          }
+        ],
+        "uriVariables": {
+          "id": {
+            "title": "Invocation ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "input": {
+          "title": "import_input",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "base": {
+              "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "upload": {
+              "description": "The file's handle, as `POST /content/upload` answered it: 64 lowercase hex digits. The file must be this session's upload, since the core started.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "format": {
+              "description": "The file's format: PLY, ASCII or binary; STL, binary or ASCII; or Wavefront's OBJ.",
+              "enum": [
+                "ply",
+                "stl",
+                "obj"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "base",
+            "upload",
+            "format"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "description": "The acknowledgement of a command that starts a job: the version its start made, and the job's\nid.",
+          "title": "import_output",
+          "type": "object",
+          "properties": {
+            "version": {
+              "description": "The version of the document the job's start made: the command is done once the client has\napplied the change with this version. The job's finish is a change after it.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "job": {
+              "description": "The job's id, which the changes of its start and its finish carry.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "version",
+            "job"
+          ]
+        },
+        "synchronous": false
+      },
       "remove_entity": {
         "description": "Remove an entity.",
         "title": "Remove an entity.",
@@ -394,7 +481,7 @@
         "synchronous": false
       }
     },
-    "description": "The document's entities, changed by commands.\n\nEach command has a key, such as a UUID: sent again with the same key, it's applied once, and\nanswered as it was the first time. Its output is the version of the document it made: the\ncommand is done once the client has applied the change with that version. A command whose\ninvocation ends with the error `Busy` changed nothing: send it again, with the same key.",
+    "description": "The document's entities, changed by commands.\n\nEach command has a key, such as a UUID: sent again with the same key, it's applied once, and\nanswered as it was the first time. Its output is the version of the document it made: the\ncommand is done once the client has applied the change with that version. A command whose\ninvocation ends with the error `Busy` changed nothing: send it again, with the same key.\n\n`import` is a job: its output is the job's id, and the version of its start. The job's finish\nis a change of its own, after it.",
     "forms": [
       {
         "href": "/document/actions",

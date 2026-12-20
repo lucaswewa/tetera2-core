@@ -4,7 +4,9 @@
 //!
 //! - **An upload creates a blob and nothing else.** The document isn't touched, and makes no
 //!   version. No document refers to the blob, so no session may read it, at `/data/{hash}` or on
-//!   the data socket, until a command commits it.
+//!   the data socket: a command commits what it makes of it.
+//! - **It's its session's** ([`Uploads`]): only that session's commands may use it, such as
+//!   `import`.
 //! - **The answer is its handle,** `{"handle": "…"}`: the same for the same bytes, whoever sent
 //!   them first, since putting what the store has writes nothing.
 //! - **The `content` Thing's second endpoint,** so that it's in the contracts. Managed, teta-wot
@@ -22,8 +24,7 @@ use teta_wot::http::axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use teta_wot::http::axum::http::{HeaderMap, StatusCode};
 use teta_wot::http::axum::response::{IntoResponse, Response};
 use teta_wot::{EndpointSpec, Principal};
-use tetera2_content::Store;
-use tetera2_things::ANONYMOUS;
+use tetera2_things::{ANONYMOUS, Uploads};
 
 use crate::content::Content;
 
@@ -34,26 +35,28 @@ pub const UPLOAD: usize = 1 << 30;
 pub fn endpoint() -> EndpointSpec<Content> {
     Endpoint::new("post", "upload", |thing: Arc<Content>| {
         move |headers: HeaderMap, body: Body| {
-            let store = thing.store();
-            async move { upload(store, &headers, body, UPLOAD).await }
+            let uploads = thing.uploads();
+            async move { upload(uploads, &headers, body, UPLOAD).await }
         }
     })
     .description(
         "Put a file into the core as content: the body is its bytes, up to 1 GiB, and the answer \
-         its handle, `{\"handle\": \"…\"}`. Nothing else changes: no document refers to it until \
-         a command commits it, so until then no session may read it.",
+         its handle, `{\"handle\": \"…\"}`. Nothing else changes: no document refers to it, so \
+         no session may read it. It's this session's: a command of its own, such as `import`, \
+         commits what it makes of it.",
     )
     .into()
 }
 
-/// Puts `body` in `store`, unless it's more than `limit` bytes: the response, with its handle.
+/// Puts `body` as the request's session's upload, unless it's more than `limit` bytes: the
+/// response, with its handle.
 async fn upload(
-    store: Option<Arc<Store>>,
+    uploads: Option<Arc<Uploads>>,
     headers: &HeaderMap,
     body: Body,
     limit: usize,
 ) -> Response {
-    let Some(store) = store else {
+    let Some(uploads) = uploads else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "the core has no content store",
@@ -78,8 +81,9 @@ async fn upload(
         bytes.extend_from_slice(&chunk);
     }
     let length = bytes.len();
-    let put = tokio::task::spawn_blocking(move || store.put(&bytes)).await;
     let session = Principal::current().id().unwrap_or(ANONYMOUS).to_owned();
+    let uploader = session.clone();
+    let put = tokio::task::spawn_blocking(move || uploads.put(&uploader, &bytes)).await;
     match put {
         Ok(Ok(handle)) => {
             tracing::info!("put {session}'s upload of {length} bytes as {handle}");
@@ -111,7 +115,7 @@ mod tests {
 
     use futures_util::stream;
     use teta_wot::http::axum::body::{Bytes, to_bytes};
-    use tetera2_content::Handle;
+    use tetera2_content::{Handle, Store};
 
     use super::*;
 
@@ -124,13 +128,14 @@ mod tests {
         }
     }
 
-    fn store(test: &str) -> (Folder, Arc<Store>) {
+    /// Uploads into a store of the test's own.
+    fn store(test: &str) -> (Folder, Arc<Uploads>) {
         let folder = Folder(std::env::temp_dir().join(format!(
             "tetera2-server-upload-{test}-{}",
             std::process::id()
         )));
         let store = Arc::new(Store::open(&folder.0, 1 << 20).unwrap());
-        (folder, store)
+        (folder, Arc::new(Uploads::new(store)))
     }
 
     /// What `future` gives, unless it takes longer than 10 s, as a body it shouldn't read does.
@@ -162,12 +167,10 @@ mod tests {
         (status, String::from_utf8(body.to_vec()).unwrap())
     }
 
-    /// Uploads `body`, with `headers`, to `store`, at most 8 bytes.
-    async fn put(store: &Arc<Store>, headers: &HeaderMap, body: Body) -> (StatusCode, String) {
-        within(answered(
-            within(upload(Some(Arc::clone(store)), headers, body, 8)).await,
-        ))
-        .await
+    /// Uploads `body`, with `headers`, to `uploads`, at most 8 bytes.
+    async fn put(uploads: &Arc<Uploads>, headers: &HeaderMap, body: Body) -> (StatusCode, String) {
+        let upload = upload(Some(Arc::clone(uploads)), headers, body, 8);
+        within(answered(within(upload).await)).await
     }
 
     /// What the store's folder holds besides the folder of blobs being written.
@@ -179,26 +182,39 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_is_put_and_answered_with_its_handle_and_no_session_may_read_it() {
-        let (folder, store) = store("put");
-        let (status, body) = put(&store, &length(6), Body::from(b"a mesh".to_vec())).await;
+        let (folder, uploads) = store("put");
+        let (status, body) = put(&uploads, &length(6), Body::from(b"a mesh".to_vec())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
         let hex = answer["handle"].as_str().unwrap();
         let handle = Handle::from_hex(hex.as_bytes()).unwrap();
+        let store = uploads.store();
         assert_eq!(store.get(&handle).unwrap().as_deref(), Some(&b"a mesh"[..]));
         assert_eq!(blobs(&folder), [&hex[..2]]);
+        // It's the session's: outside teta-wot, the anonymous one's.
+        assert!(uploads.get(ANONYMOUS, &handle).unwrap().is_some());
+        assert_eq!(uploads.get("s1", &handle).unwrap(), None);
+        let five = length(5);
+        let theirs = Principal::new("s1").scope(put(&uploads, &five, Body::from("s1's")));
+        let theirs: serde_json::Value = serde_json::from_str(&theirs.await.1).unwrap();
+        let theirs = Handle::from_hex(theirs["handle"].as_str().unwrap().as_bytes()).unwrap();
+        assert!(uploads.get("s1", &theirs).unwrap().is_some());
+        assert_eq!(uploads.get(ANONYMOUS, &theirs).unwrap(), None);
 
         // No document refers to it, so no session may read it, whatever documents it may.
         assert_eq!(store.read(&handle, |_| true).unwrap(), None);
 
         // The same bytes again, in chunks: the same handle.
         let again = chunks(vec![Ok(b"a me"), Ok(b"sh")]);
-        assert_eq!(put(&store, &HeaderMap::new(), again).await, (status, body));
+        assert_eq!(
+            put(&uploads, &HeaderMap::new(), again).await,
+            (status, body)
+        );
     }
 
     #[tokio::test]
     async fn an_upload_past_the_limit_is_refused_before_it_is_read_or_as_it_is() {
-        let (folder, store) = store("limit");
+        let (folder, uploads) = store("limit");
         let too_large = (
             StatusCode::PAYLOAD_TOO_LARGE,
             "an upload is at most 8 bytes".to_owned(),
@@ -206,27 +222,27 @@ mod tests {
 
         // Its length says so: refused before its body, which never ends, is read.
         let never = Body::from_stream(stream::pending::<Result<Bytes, std::io::Error>>());
-        assert_eq!(put(&store, &length(9), never).await, too_large);
+        assert_eq!(put(&uploads, &length(9), never).await, too_large);
 
         // It runs past the limit as it's read.
         let past = chunks(vec![Ok(b"12345"), Ok(b"6789")]);
-        assert_eq!(put(&store, &HeaderMap::new(), past).await, too_large);
+        assert_eq!(put(&uploads, &HeaderMap::new(), past).await, too_large);
         assert_eq!(blobs(&folder), Vec::<String>::new());
 
         // At the limit, it's put.
-        let at = put(&store, &length(8), Body::from(b"12345678".to_vec())).await;
+        let at = put(&uploads, &length(8), Body::from(b"12345678".to_vec())).await;
         assert_eq!(at.0, StatusCode::OK, "{at:?}");
     }
 
     #[tokio::test]
     async fn a_body_cut_off_puts_nothing_and_without_a_store_nothing_is_put() {
-        let (folder, store) = store("refused");
+        let (folder, uploads) = store("refused");
         let cut = chunks(vec![Ok(b"half"), Err(std::io::Error::other("gone"))]);
         let refused = (
             StatusCode::BAD_REQUEST,
             "the upload's body was cut off".to_owned(),
         );
-        assert_eq!(put(&store, &HeaderMap::new(), cut).await, refused);
+        assert_eq!(put(&uploads, &HeaderMap::new(), cut).await, refused);
         assert_eq!(blobs(&folder), Vec::<String>::new());
 
         let none = upload(None, &length(1), Body::from(b"x".to_vec()), 8).await;

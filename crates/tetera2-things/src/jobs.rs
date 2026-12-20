@@ -91,7 +91,8 @@ mod tests {
             let _ = finished.await;
             Ok(vec![])
         };
-        document.run_job(start, work).await.unwrap();
+        let asked = serde_json::json!("work");
+        document.run_job(start, asked, work).await.unwrap();
         let running = Running {
             id: 1,
             session: "s1".into(),
