@@ -1299,6 +1299,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tetera2-io"
+version = "0.1.0"
+dependencies = [
+ "meshopt-pure",
+ "tetera2-content",
+ "tetera2-protocol",
+]
+
+[[package]]
 name = "tetera2-protocol"
 version = "0.1.1"
 source = "git+https://github.com/lucaswewa/tetera2-protocol?tag=v0.1.1#6990e945e27299ecc2cf789b37fb9cdcfbdab859"
@@ -1334,7 +1343,9 @@ dependencies = [
  "serde",
  "serde_json",
  "teta-wot",
+ "tetera2-content",
  "tetera2-document",
+ "tetera2-io",
  "tokio",
 ]
 

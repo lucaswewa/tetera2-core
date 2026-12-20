@@ -1,0 +1,28 @@
+ply
+format ascii 1.0
+comment tetera2-io's fixture: a unit cube, its faces quads with texture coordinates, and a colour for each vertex.
+element vertex 8
+property float x
+property float y
+property float z
+property uchar red
+property uchar green
+property uchar blue
+element face 6
+property list uchar int vertex_indices
+property list uchar float texcoord
+end_header
+0 0 0 255 0 0
+1 0 0 255 0 0
+1 1 0 255 0 0
+0 1 0 255 0 0
+0 0 1 0 0 255
+1 0 1 0 0 255
+1 1 1 0 0 255
+0 1 1 0 0 255
+4 0 3 2 1 8 0 0 1 0 1 1 0 1
+4 4 5 6 7 8 0 0 1 0 1 1 0 1
+4 0 1 5 4 8 0 0 1 0 1 1 0 1
+4 1 2 6 5 8 0 0 1 0 1 1 0 1
+4 2 3 7 6 8 0 0 1 0 1 1 0 1
+4 3 0 4 7 8 0 0 1 0 1 1 0 1

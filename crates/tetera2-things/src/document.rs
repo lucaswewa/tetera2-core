@@ -17,6 +17,8 @@
 //! - **A refused command changes nothing,** and its invocation ends with the document's reason.
 //! - **Its session is the request's,** as teta-wot authenticated it. On the network, until
 //!   tetera2's sessions come (C8.1), every client is the one session [`ANONYMOUS`].
+//! - **`import` is a job** ([`crate::import`]): it's acknowledged with its start, and its finish
+//!   is a change of its own.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -24,7 +26,10 @@ use std::fmt;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use teta_wot::prelude::*;
+use tetera2_content::Handle;
 use tetera2_document::{Applied, Data, Edit, EntityId, QUEUE, Refusal, Transaction, Version};
+
+use crate::Uploads;
 
 /// The session of a client that teta-wot didn't authenticate: on the network, every client,
 /// until tetera2's sessions come (C8.1).
@@ -36,6 +41,9 @@ pub const ANONYMOUS: &str = "anonymous";
 /// answered as it was the first time. Its output is the version of the document it made: the
 /// command is done once the client has applied the change with that version. A command whose
 /// invocation ends with the error `Busy` changed nothing: send it again, with the same key.
+///
+/// `import` is a job: its output is the job's id, and the version of its start. The job's finish
+/// is a change of its own, after it.
 #[derive(Debug, Thing)]
 pub struct Document {}
 
@@ -128,6 +136,56 @@ impl Document {
             .await
             .map(acknowledged)
     }
+
+    /// Import a file this session uploaded: a mesh, PLY, STL or OBJ, becomes a `mesh` entity.
+    ///
+    /// It's a job: the output is the job's id, and the version its start made. Its finish is a
+    /// change of its own: `completed`, with the entity it added, or `error`, with why, such as a
+    /// file that isn't of its format, which changes nothing else. The entity's data names its
+    /// mesh, `{"mesh": "…"}`, whose clusters the renderer fetches, and its transform puts the
+    /// mesh where the file has it.
+    #[action(global_lock = false)]
+    async fn import(
+        &self,
+        ctx: ActionCtx,
+        document: Dep<tetera2_document::Document>,
+        key: Key,
+        base: Base,
+        upload: Upload,
+        format: Format,
+    ) -> Result<Started, ActionError> {
+        // Looked for, not a `Dep`: a server without a content store, as the contracts' is, has
+        // no uploads.
+        let uploads = ctx.server().service::<Uploads>();
+        let uploads =
+            uploads.ok_or_else(|| ActionError::handled("the core has no content store"))?;
+        let session = session(&ctx);
+        let asked = serde_json::json!({"import": {"upload": upload.0, "format": format}});
+        let transaction = Transaction {
+            session: session.clone(),
+            command: key.0,
+            base: base.0,
+            edits: vec![],
+            job: None,
+        };
+        let import = move || crate::import::import(&uploads, &session, &upload.0, format.into());
+        // Off the async threads: it reads the disk, and the file.
+        let work = async move {
+            let imported = tokio::task::spawn_blocking(import).await;
+            imported.unwrap_or_else(|_| Err("the import panicked".into()))
+        };
+        let started = document.run_job(transaction, asked, work).await;
+        let started = started.map_err(refused)?;
+        Ok(Started {
+            version: started.version().get(),
+            job: started.job().expect("a job's start").get(),
+        })
+    }
+}
+
+/// The request's session.
+fn session(ctx: &ActionCtx) -> String {
+    ctx.principal().id().unwrap_or(ANONYMOUS).to_owned()
 }
 
 /// Sends the request's session's command `key`, of one edit, to the document's writer, unless
@@ -139,9 +197,8 @@ async fn send(
     base: Base,
     edit: Edit,
 ) -> Result<Applied, ActionError> {
-    let session = ctx.principal().id().unwrap_or(ANONYMOUS).to_owned();
     let transaction = Transaction {
-        session,
+        session: session(ctx),
         command: key.0,
         base: base.0,
         edits: vec![edit],
@@ -199,6 +256,17 @@ pub struct Added {
     pub id: u64,
 }
 
+/// The acknowledgement of a command that starts a job: the version its start made, and the job's
+/// id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Started {
+    /// The version of the document the job's start made: the command is done once the client has
+    /// applied the change with this version. The job's finish is a change after it.
+    pub version: u64,
+    /// The job's id, which the changes of its start and its finish carry.
+    pub job: u64,
+}
+
 /// A command's key: its id, which the change it makes carries, and the session's idempotency
 /// key for it. From 1 to [`Key::MAX`] characters, as its schema says, which teta-wot checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +288,33 @@ pub struct Base(Version);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Id(EntityId);
+
+/// A file's handle, as `POST /content/upload` answered it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Upload(Handle);
+
+/// A file's format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    /// PLY.
+    Ply,
+    /// STL.
+    Stl,
+    /// OBJ.
+    Obj,
+}
+
+impl From<Format> for tetera2_io::Format {
+    fn from(format: Format) -> Self {
+        match format {
+            Format::Ply => tetera2_io::Format::Ply,
+            Format::Stl => tetera2_io::Format::Stl,
+            Format::Obj => tetera2_io::Format::Obj,
+        }
+    }
+}
 
 /// Where an entity is: a 4 × 4 matrix, column by column.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -283,6 +378,18 @@ schema!(Id, "Id", {
     "type": "integer",
     "minimum": 1,
     "maximum": EntityId::MAX.get(),
+});
+
+schema!(Upload, "Upload", {
+    "description": "The file's handle, as `POST /content/upload` answered it: 64 lowercase hex digits. The file must be this session's upload, since the core started.",
+    "type": "string",
+    "pattern": "^[0-9a-f]{64}$",
+});
+
+schema!(Format, "Format", {
+    "description": "The file's format: PLY, ASCII or binary; STL, binary or ASCII; or Wavefront's OBJ.",
+    "type": "string",
+    "enum": ["ply", "stl", "obj"],
 });
 
 schema!(Transform, "Transform", {

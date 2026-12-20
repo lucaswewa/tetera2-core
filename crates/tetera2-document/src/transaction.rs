@@ -44,14 +44,16 @@ impl Transaction {
 /// What a transaction does to a job: long work that a command started, such as an import
 /// (tetera2-protocol's `Job`). The change of each step carries the job, as it is after it.
 ///
-/// The journal writes it in JSON, named in snake case: `"start"`, `{"complete": {"id": 3}}` and
-/// `{"fail": {"id": 3, "reason": …}}`.
+/// The journal writes it in JSON, named in snake case: `{"start": {"import": …}}`,
+/// `{"complete": {"id": 3}}` and `{"fail": {"id": 3, "reason": …}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum JobStep {
-    /// Start a job, which runs at once. The document gives it its id: one more than the last it
-    /// gave, from 1.
-    Start,
+    /// Start a job, which runs at once: what the command asks of it, such as an import's file
+    /// and its format, so that its key sent again with something else is refused, as
+    /// [`Refusal::Reused`]. The document gives the job its id: one more than the last it gave,
+    /// from 1.
+    Start(serde_json::Value),
     /// The job `id` is done: the transaction's edits are what it made.
     Complete {
         /// The job's id.

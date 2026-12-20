@@ -19,6 +19,7 @@ tetera2-protocol = { git = "https://github.com/lucaswewa/tetera2-protocol", tag 
 
 tetera2-content = { path = "crates/tetera2-content" }
 tetera2-document = { path = "crates/tetera2-document" }
+tetera2-io = { path = "crates/tetera2-io" }
 tetera2-things = { path = "crates/tetera2-things" }
 
 # BLAKE3, which names content (tetera2-protocol's Handle). Only Rust, without C or assembly, as
@@ -29,6 +30,9 @@ clap = { version = "4.6", features = ["derive"] }
 # StreamExt::split, for the data socket: the version, and the features, teta-wot put in the lock.
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
+# meshoptimizer's spatial clusters and vertex cache order, for a mesh's clusters: exactly the
+# version, and the features, that tetera2-protocol takes for its codecs.
+meshopt-pure = { version = "=1.3.0", default-features = false }
 # Property tests, tetera2-document's. 1.11, not 1.12, which moves to rand 0.10: that would put a
 # second rand in the lock for the tests alone, where 1.11 uses the lock's rand 0.9.
 proptest = { version = "~1.11.0", default-features = false, features = ["std"] }

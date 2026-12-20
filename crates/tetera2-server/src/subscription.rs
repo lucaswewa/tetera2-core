@@ -662,7 +662,8 @@ mod tests {
         let (finish, finished) = oneshot::channel();
         let work = async move { finished.await.map_err(|e| e.to_string()) };
         let start = command("import".into(), vec![]);
-        let started = document.run_job(start, work).await.unwrap();
+        let asked = serde_json::json!("work");
+        let started = document.run_job(start, asked, work).await.unwrap();
         assert_eq!(
             changes_of(&following.next().await),
             [(*started.change).clone()]

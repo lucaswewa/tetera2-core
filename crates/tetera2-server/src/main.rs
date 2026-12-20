@@ -8,7 +8,8 @@
 //!   with `--allow-host` ([`hosts`]).
 //!
 //! Either way it serves the `system`, `document` and `jobs` Things, from `tetera2-things`: the
-//! document's commands, applied by its writer, and its jobs, from `tetera2-document`; the
+//! document's commands, applied by its writer, and its jobs, from `tetera2-document`, such as
+//! `import`, which reads an uploaded mesh with `tetera2-io`; the
 //! `subscription` Thing, whose WebSocket clients follow the document on ([`subscription`]); the
 //! content store's blobs at `/data/{hash}`, to the sessions that may read them ([`data`],
 //! [`sessions`]), and on the `content` Thing's WebSocket, by priority ([`content`]), which also
@@ -16,7 +17,8 @@
 //! The content store and the document's journal are in the data root,
 //! `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>` says where. The journal is
 //! replayed before the server listens ([`document`]): a job that was running when the core
-//! stopped fails then.
+//! stopped fails then, and the document refers again to the content its entities name, such as
+//! their meshes' chunks.
 //!
 //! It can also print the control plane's contract and exit, serving nothing ([`contracts`]):
 //! `--print-openapi` and `--print-thing-descriptions`.
@@ -177,7 +179,14 @@ fn served(cli: &Cli) -> Result<(Option<WebRoot>, Arc<Store>, Document), String> 
     };
     // The store first: it makes the data root if it isn't there.
     let store = data::open(&data_root)?;
-    Ok((web_root, store, document(&data_root)?))
+    let document = document(&data_root)?;
+    // The store keeps its references in memory.
+    let (referred, failed) = tetera2_things::refer_again(&store, &document.snapshot());
+    tracing::info!("the document refers again to {referred} blobs, its entities' content");
+    for why in failed {
+        tracing::error!("the document can't refer to its content again: {why}");
+    }
+    Ok((web_root, store, document))
 }
 
 /// The document, replayed from its journal in the data root, `journal.jsonl`, made if it isn't

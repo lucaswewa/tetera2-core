@@ -90,6 +90,7 @@ async fn the_description_gives_each_commands_input_and_output() {
         names,
         [
             "add_entity",
+            "import",
             "remove_entity",
             "set_material",
             "set_transform"
@@ -108,6 +109,10 @@ async fn the_description_gives_each_commands_input_and_output() {
     }
     let added = &actions["add_entity"]["output"]["required"];
     assert_eq!(added, &json!(["version", "id"]));
+    let import = &actions["import"];
+    assert_eq!(import["output"]["required"], json!(["version", "job"]));
+    let format = &import["input"]["properties"]["format"]["enum"];
+    assert_eq!(format, &json!(["ply", "stl", "obj"]));
     let transform = &actions["set_transform"]["input"]["properties"]["transform"];
     assert_eq!(
         (&transform["minItems"], &transform["maxItems"]),

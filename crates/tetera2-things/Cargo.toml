@@ -10,11 +10,14 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 teta-wot.workspace = true
+tetera2-content.workspace = true
 tetera2-document.workspace = true
+tetera2-io.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
-serde_json.workspace = true
 # The in-process HTTP client, for the Things' tests.
 teta-wot = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["time"] }

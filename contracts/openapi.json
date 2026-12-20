@@ -579,6 +579,91 @@
         ]
       }
     },
+    "/document/import": {
+      "get": {
+        "summary": "All invocations of import.",
+        "description": "List all the invocations of import that the server is keeping, with their times and links.",
+        "operationId": "list_invocations_document_import_get",
+        "responses": {
+          "200": {
+            "description": "A list of every invocation of import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvocationSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Import a file this session uploaded: a mesh, PLY, STL or OBJ, becomes a `mesh` entity.",
+        "description": "## Import a file this session uploaded: a mesh, PLY, STL or OBJ, becomes a `mesh` entity.\n\nIt's a job: the output is the job's id, and the version its start made. Its finish is a\nchange of its own: `completed`, with the entity it added, or `error`, with why, such as a\nfile that isn't of its format, which changes nothing else. The entity's data names its\nmesh, `{\"mesh\": \"…\"}`, whose clusters the renderer fetches, and its transform puts the\nmesh where the file has it.\n\n## Important note\n\nThis `POST` request starts an action: the server may carry on after answering. The answer is always a 201 with the invocation, whose `href` can be polled to follow it, and whose `output` link gives the result when it has completed.",
+        "operationId": "start_action_document_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/document_import_input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Action has been invoked (and may still be running).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/document_import_invocation"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Action completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/document_import_output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/document/remove_entity": {
       "get": {
         "summary": "All invocations of remove_entity.",
@@ -1028,7 +1113,7 @@
     "/content/upload": {
       "post": {
         "summary": "Upload",
-        "description": "Put a file into the core as content: the body is its bytes, up to 1 GiB, and the answer its handle, `{\"handle\": \"…\"}`. Nothing else changes: no document refers to it until a command commits it, so until then no session may read it.",
+        "description": "Put a file into the core as content: the body is its bytes, up to 1 GiB, and the answer its handle, `{\"handle\": \"…\"}`. Nothing else changes: no document refers to it, so no session may read it. It's this session's: a command of its own, such as `import`, commits what it makes of it.",
         "operationId": "upload_content_upload_post",
         "responses": {
           "200": {
@@ -1639,6 +1724,162 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/document_add_entity_output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogRecordModel"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProblemDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "action",
+          "href",
+          "timeStarted",
+          "timeRequested",
+          "timeCompleted",
+          "input",
+          "log"
+        ]
+      },
+      "document_import_input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "The command's key, such as a UUID: its id, from 1 to 128 characters. Sent again with the same key, the command is applied once, and answered as it was the first time.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "base": {
+            "description": "The version of the document the command was based on: the version of the last change the client applied, or 0.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "upload": {
+            "description": "The file's handle, as `POST /content/upload` answered it: 64 lowercase hex digits. The file must be this session's upload, since the core started.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "format": {
+            "description": "The file's format: PLY, ASCII or binary; STL, binary or ASCII; or Wavefront's OBJ.",
+            "enum": [
+              "ply",
+              "stl",
+              "obj"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "base",
+          "upload",
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "document_import_output": {
+        "description": "The acknowledgement of a command that starts a job: the version its start made, and the job's\nid.",
+        "type": "object",
+        "properties": {
+          "version": {
+            "description": "The version of the document the job's start made: the command is done once the client has\napplied the change with this version. The job's finish is a change after it.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "job": {
+            "description": "The job's id, which the changes of its start and its finish carry.",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "version",
+          "job"
+        ]
+      },
+      "document_import_invocation": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/InvocationStatus"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string",
+            "format": "uri"
+          },
+          "timeStarted": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeRequested": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeCompleted": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkElement"
+            }
+          },
+          "input": {
+            "$ref": "#/components/schemas/document_import_input"
+          },
+          "output": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/document_import_output"
               },
               {
                 "type": "null"

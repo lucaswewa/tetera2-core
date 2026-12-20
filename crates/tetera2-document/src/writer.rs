@@ -158,8 +158,8 @@ impl Document {
     /// Starts the job that `transaction`, a command, asks for, and runs `work` until it's done:
     /// at once, the start's acknowledgement, whose [`Applied::job`] names the job.
     ///
-    /// - **Its start** is the command's transaction, as [`JobStep::Start`], sent as
-    ///   [`Document::try_apply`] sends it. Its change names the job, running, for every client
+    /// - **Its start** is the command's transaction, as [`JobStep::Start`] with what the command
+    ///   asks of it, `asked`, sent as [`Document::try_apply`] sends it. Its change names the job, running, for every client
     ///   that follows the document.
     /// - **Its finish** is a transaction of its own, once `work` ends, under the command's
     ///   names: the edits `work` gives, as [`JobStep::Complete`], or why it failed, as
@@ -172,12 +172,13 @@ impl Document {
     pub async fn run_job<W>(
         &self,
         mut transaction: Transaction,
+        asked: serde_json::Value,
         work: W,
     ) -> Result<Applied, Refusal>
     where
         W: Future<Output = Result<Vec<Edit>, String>> + Send + 'static,
     {
-        transaction.job = Some(JobStep::Start);
+        transaction.job = Some(JobStep::Start(asked));
         let started = self.try_apply(transaction).await?;
         if !started.repeat {
             let (document, change) = (self.clone(), Arc::clone(&started.change));

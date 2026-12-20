@@ -6,7 +6,7 @@ It publishes the server, `tetera2-server.exe`, which tetera2's desktop app start
 
 ## The crates
 
-Layered: each depends only on those below it, and the server is the only binary. The server, the Things, the document and the content store exist so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
+Layered: each depends only on those below it, and the server is the only binary. The server, the Things, the file formats, the document and the content store exist so far; each of the others arrives in the phase of [the plan](https://github.com/lucaswewa/tetera2/blob/main/docs/plan/tetera2-core.md) named beside it.
 
 | Crate | Holds | From |
 |---|---|---|
@@ -22,7 +22,8 @@ Layered: each depends only on those below it, and the server is the only binary.
 
 ```
 crates/tetera2-server/   the server binary, and its own routes: content, the subscription, the data socket, uploads
-crates/tetera2-things/   the teta-wot Things: system; document, whose actions are the commands; jobs, those running
+crates/tetera2-things/   the teta-wot Things: system; document, whose actions are the commands, and import, a job; jobs, those running; each session's uploads
+crates/tetera2-io/       the file formats: meshes from PLY, STL and OBJ, made into the protocol's clusters
 crates/tetera2-document/ the document: entities, transactions, jobs, snapshots, their one writer, its journal, its retained changes
 crates/tetera2-content/  the content store: blobs by their BLAKE3 handles, and who may read them
 contracts/               the control plane's contract, as the server writes it
@@ -61,7 +62,8 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | `cargo run -p tetera2-document --example transactions` | C2.2's test program: a hundred transactions from four tasks at once, the versions they made, and the entities at the last |
 | `curl.exe -X POST http://127.0.0.1:5000/document/add_entity -H "Content-Type: application/json" --data-binary "@add.json"` | a command, to a server on `--listen 127.0.0.1:5000`: it answers `201` with the invocation, whose `href` gives its status, and with `/output` the acknowledgement, such as `{"version": 1, "id": 1}`. Each command's input, with its `key` and `base`, is in its Thing Description, `/document/` |
 | `ws://127.0.0.1:5000/subscription/socket` | the subscription, to a server on `--listen 127.0.0.1:5000`: send `{"type": "subscribe", "topic": "scene", "protocol": "0.1"}`, with `"since"` the last version you have, and the changes come, after a snapshot if you have none, at `/data/{hash}`. Managed, the token goes first, `{"authorization": "Bearer …"}` |
-| `curl.exe --data-binary "@mesh.ply" http://127.0.0.1:5000/content/upload` | an upload, to a server on `--listen 127.0.0.1:5000`: the file becomes content, and the answer is its handle, `{"handle": "…"}`. Nothing else changes, so no session may read it until a command commits it. Managed, the token goes in `Authorization` |
+| `curl.exe --data-binary "@mesh.ply" http://127.0.0.1:5000/content/upload` | an upload, to a server on `--listen 127.0.0.1:5000`: the file becomes content, and the answer is its handle, `{"handle": "…"}`. Nothing else changes, and no session may read it back. It's the session's, for its commands. Managed, the token goes in `Authorization` |
+| `curl.exe -X POST http://127.0.0.1:5000/document/import -H "Content-Type: application/json" --data-binary "@import.json"` | an import, `{"key", "base", "upload": "<its handle>", "format": "ply"}`, or `stl` or `obj`: a job, whose finish adds a `mesh` entity, and whose output is the job's id. The entity's `data` names its mesh, `{"mesh": "…"}`, at `/data/{hash}`, which lists its clusters' handles. A file that isn't a mesh of its format fails the job, with why |
 | `cargo run -p tetera2-server --example data_socket -- 127.0.0.1:5000` | a client of the data socket, `ws://127.0.0.1:5000/content/socket`, against a server on `--listen 127.0.0.1:5000`: it takes ten snapshots' handles from the subscription, asks for them at mixed priorities, cancels two, and prints the answers as they come |
 | `curl.exe http://127.0.0.1:5000/jobs/running` | the jobs running, to a server on `--listen 127.0.0.1:5000`: each one's `id`, the `session` and `command` that started it, and the version its start made, `started`. A subscriber has them from its snapshot and the changes |
 | `cargo run -p tetera2-server -- --print-openapi` | the OpenAPI document; `--print-thing-descriptions`, every Thing's Description. Neither serves |
@@ -88,6 +90,7 @@ Milestone 2, a mesh on screen:
 - **C2.5:** the subscription, a WebSocket on which clients follow the document as it changes. One that reconnects resumes from the last version it applied, while the core retains the changes after it, the last 1,000; otherwise it's sent a snapshot, as content. A client that falls further behind is sent `resync`, the others untouched.
 - **C2.6:** the data socket, a WebSocket of a client's own on which it asks for content by its handle and cancels what it no longer wants. Each connection's requests are answered the highest priority first, and a request cancelled in time is never sent. A 200 MB response doesn't hold up commands.
 - **C2.7a:** uploads, `POST /content/upload`: a file becomes content, and its handle comes back. The document doesn't change.
-- **C2.7b:** the first jobs, on tetera2-protocol 0.1.1. A command's long work answers at once with its job's id, and the job's start and its finish are the document's changes, so a subscriber misses neither; a snapshot lists the jobs running, and so does the `jobs` Thing. A job that was running when the core stopped fails when it starts again. No command starts one yet: C2.8's import is the first.
+- **C2.7b:** the first jobs, on tetera2-protocol 0.1.1. A command's long work answers at once with its job's id, and the job's start and its finish are the document's changes, so a subscriber misses neither; a snapshot lists the jobs running, and so does the `jobs` Thing. A job that was running when the core stopped fails when it starts again.
+- **C2.8:** `import`, the first job: a session's upload, a PLY, STL or OBJ, becomes a `mesh` entity, its mesh in clusters of the protocol's, which the renderer fetches. A file that isn't a mesh of its format fails the job with why, and changes nothing.
 
-Next in the plan: importing meshes, PLY, STL and OBJ, as jobs (C2.8).
+Next in the plan: release 0.2.0 (C2.9).

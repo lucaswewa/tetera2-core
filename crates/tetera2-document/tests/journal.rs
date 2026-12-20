@@ -355,7 +355,10 @@ fn a_job_running_when_the_core_stopped_fails_as_its_journal_is_replayed() {
         let (document, _) = Document::open(&journal).unwrap();
         // Work that never ends: the core stops first.
         let work = std::future::pending();
-        document.run_job(start.clone(), work).await.unwrap()
+        document
+            .run_job(start.clone(), json!("work"), work)
+            .await
+            .unwrap()
     });
 
     // Opened again, the job fails at once, as the journal's next line, and the next command's
@@ -374,7 +377,8 @@ fn a_job_running_when_the_core_stopped_fails_as_its_journal_is_replayed() {
         "job": {"fail": {"id": 1, "reason": STOPPED}}});
     let lines = lines(&journal);
     assert_eq!(lines.len(), 3, "{lines:#?}");
-    assert_eq!((&lines[0]["job"], &lines[1]), (&json!("start"), &failure));
+    let asked = json!({"start": "work"});
+    assert_eq!((&lines[0]["job"], &lines[1]), (&asked, &failure));
     assert_eq!(
         (&lines[2]["command"], &lines[2]["version"]),
         (&json!("k2"), &json!(3))
@@ -385,7 +389,7 @@ fn a_job_running_when_the_core_stopped_fails_as_its_journal_is_replayed() {
     let again = runtime().block_on(async {
         let (document, replay) = Document::open(&journal).unwrap();
         let work = std::future::pending();
-        let answer = document.run_job(start, work).await.unwrap();
+        let answer = document.run_job(start, json!("work"), work).await.unwrap();
         (replay, answer, document.snapshot())
     });
     let report = Replay {

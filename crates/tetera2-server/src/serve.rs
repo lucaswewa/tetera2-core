@@ -118,12 +118,14 @@ pub struct Options {
 ///    the API's docs stay public, so that clients can learn what to send.
 ///
 /// The `document` Thing's commands go to the writer of [`Options::document`], whose jobs the
-/// `jobs` Thing lists, and which the `subscription` Thing's clients follow. The `content` Thing's clients fetch the store's content
-/// on sockets of their own, and upload files into it.
+/// `jobs` Thing lists, and which the `subscription` Thing's clients follow. The `content` Thing's
+/// clients fetch the store's content on sockets of their own, and upload files into it, which
+/// their `import` commands read.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
     let subscription = Subscription::new(&options.document, options.store.clone());
     let content = Content::new(options.store.clone(), sessions.clone());
+    let uploads = content.uploads();
     let mut builder = ThingServer::builder()
         // The API's version, not the release's: the contracts change only when the API does.
         .api_info(API_TITLE, API_VERSION)
@@ -136,6 +138,9 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .thing("subscription", subscription)
         .thing("content", content)
         .service(Arc::new(options.document));
+    if let Some(uploads) = uploads {
+        builder = builder.service(uploads);
+    }
     if let Some(token) = options.token {
         sessions.add(&token);
         // teta-wot checks requests with the authenticator, the sessions. Its `security` still

@@ -162,7 +162,7 @@ impl Snapshot {
         } = self;
         let job = match &transaction.job {
             None => None,
-            Some(JobStep::Start) => {
+            Some(JobStep::Start(_)) => {
                 let id = JobId::new(next_job).map_err(|_| Refusal::Exhausted)?;
                 next_job += 1;
                 let running = Running {
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn a_job_starts_and_finishes_in_changes_of_its_own() {
         let (one, started) = Snapshot::empty()
-            .after(&step(JobStep::Start, vec![]))
+            .after(&step(JobStep::Start(serde_json::json!("work")), vec![]))
             .unwrap();
         let running = |id| Some(super::job(id, JobStatus::Running, None));
         assert_eq!(
@@ -586,7 +586,9 @@ mod tests {
         assert_eq!((two.len(), two.jobs().len()), (1, 0));
 
         // The next job has the next id, and its failure changes nothing else.
-        let (three, _) = two.after(&step(JobStep::Start, vec![])).unwrap();
+        let (three, _) = two
+            .after(&step(JobStep::Start(serde_json::json!("work")), vec![]))
+            .unwrap();
         let reason = "not a mesh: no PLY header".to_owned();
         let fail = JobStep::Fail {
             id: job(2),
@@ -601,7 +603,7 @@ mod tests {
     #[test]
     fn a_job_is_finished_once_and_by_its_own_command() {
         let (one, _) = Snapshot::empty()
-            .after(&step(JobStep::Start, vec![]))
+            .after(&step(JobStep::Start(serde_json::json!("work")), vec![]))
             .unwrap();
         let complete = |id| step(JobStep::Complete { id: job(id) }, vec![add("mesh")]);
         let refused = |transaction: &Transaction| one.after(transaction).unwrap_err();
@@ -697,7 +699,7 @@ mod tests {
             let start = Transaction {
                 session: session.into(),
                 command: command.into(),
-                ..step(JobStep::Start, vec![])
+                ..step(JobStep::Start(serde_json::json!("work")), vec![])
             };
             snapshot.after(&start).unwrap().0
         };

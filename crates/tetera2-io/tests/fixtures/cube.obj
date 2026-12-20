@@ -1,0 +1,30 @@
+# tetera2-io's fixture: a unit cube, its faces quads, each corner with its face's normal. The
+# top's corners have texture coordinates, and the left's numbers count from the end.
+mtllib cube.mtl
+o cube
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+v 0 0 1
+v 1 0 1
+v 1 1 1
+v 0 1 1
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+vn 0 0 -1
+vn 0 0 1
+vn 0 -1 0
+vn 1 0 0
+vn 0 1 0
+vn -1 0 0
+usemtl grey
+s off
+f 1//1 4//1 3//1 2//1
+f 5/1/2 6/2/2 7/3/2 8/4/2
+f 1//3 2//3 6//3 5//3
+f 2//4 3//4 7//4 6//4
+f 3//5 4//5 8//5 7//5
+f -5//-1 -8//-1 -4//-1 -1//-1
