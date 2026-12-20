@@ -4,7 +4,7 @@
     "title": "Content",
     "properties": {},
     "actions": {},
-    "description": "Clients fetch content by its handle on a socket of their own, by priority, and cancel what they no longer want.",
+    "description": "Clients fetch content by its handle on a socket of their own, by priority, and cancel what they no longer want. They upload files as content, which a command then commits.",
     "base": "http://localhost:5000/",
     "securityDefinitions": {
       "bearer_sc": {

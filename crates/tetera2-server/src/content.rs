@@ -21,6 +21,8 @@
 //! - **The socket is closed** on a frame it can't read, or a request whose id is in flight
 //!   (1002); a text message (1003); more than [`IN_FLIGHT`] requests in flight (1008); and at a
 //!   stop (1001).
+//!
+//! The Thing's other endpoint is for uploads, `POST /content/upload` ([`upload`](crate::upload)).
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -50,11 +52,13 @@ const MESSAGE: usize = 64 << 10;
 /// The most requests a client may have in flight. Past it, its socket is closed.
 pub const IN_FLIGHT: usize = 65_536;
 
-/// The `content` Thing: the WebSocket on which clients fetch content.
+/// The `content` Thing: the WebSocket on which clients fetch content, and its uploads.
 pub struct Content {
     /// Where content is read from. None in the contracts' server alone, which serves nothing:
     /// every request is `not-found` there.
     source: Option<Arc<dyn Source>>,
+    /// Where uploads are put: the same store, or none.
+    store: Option<Arc<Store>>,
     sessions: Sessions,
 }
 
@@ -83,9 +87,11 @@ impl Thing for Content {
         ThingDefinition::new("Content")
             .description(
                 "Clients fetch content by its handle on a socket of their own, by priority, and \
-                 cancel what they no longer want.",
+                 cancel what they no longer want. They upload files as content, which a command \
+                 then commits.",
             )
             .endpoint(socket.websocket())
+            .endpoint(crate::upload::endpoint())
     }
 }
 
@@ -285,12 +291,19 @@ impl Requests {
 }
 
 impl Content {
-    /// The data socket of `store`'s content, for the documents each of `sessions` may read.
+    /// The data socket of `store`'s content, for the documents each of `sessions` may read, and
+    /// its uploads.
     pub fn new(store: Option<Arc<Store>>, sessions: Sessions) -> Content {
         Content {
-            source: store.map(|store| store as Arc<dyn Source>),
+            source: store.clone().map(|store| store as Arc<dyn Source>),
+            store,
             sessions,
         }
+    }
+
+    /// Where uploads are put.
+    pub fn store(&self) -> Option<Arc<Store>> {
+        self.store.clone()
     }
 
     /// Serves the session's connection until the client goes or is refused, or the server
@@ -655,6 +668,7 @@ mod tests {
         };
         let thing = Arc::new(Content {
             source: Some(Arc::new(held) as Arc<dyn Source>),
+            store: None,
             sessions: Sessions::default(),
         });
         Holding { thing, starts, go }

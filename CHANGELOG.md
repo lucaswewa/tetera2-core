@@ -59,6 +59,12 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **Content is read and framed off the async threads,** and the socket goes on taking the client's frames while it reads and sends: a cancellation takes its request out of the queue at once, even behind a large response.
   - **A large response doesn't hold up commands:** in its test, their median was under 2 ms while a 200 MB response waited unread, and while it was read.
   - **The contracts** have the `content` Thing's Description, and `GET /content/socket` in the OpenAPI document.
+- **Uploads,** `POST /content/upload`, the `content` Thing's other endpoint: a file's bytes become content, and the answer is its handle, `{"handle": "…"}` ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), rule 2).
+  - **Nothing else changes:** the document makes no version, and no document refers to the content, so no session may read it until a command commits it.
+  - **The same bytes get the same handle,** whoever sent them first.
+  - **Up to 1 GiB.** A body larger is refused with `413`: before it's read when its `Content-Length` says so, otherwise as soon as it runs past. A body cut off is `400`.
+  - **Managed, its token** goes in the `Authorization` header, which a browser's `fetch` can set. Another origin's page is refused with `403`, before anything is put.
+  - **The store copies a blob for memory only when it keeps it,** outside the lock that its readers wait for.
 
 ## [0.1.0] - 2026-12-19
 

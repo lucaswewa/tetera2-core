@@ -945,6 +945,26 @@
         ]
       }
     },
+    "/content/upload": {
+      "post": {
+        "summary": "Upload",
+        "description": "Put a file into the core as content: the body is its bytes, up to 1 GiB, and the answer its handle, `{\"handle\": \"…\"}`. Nothing else changes: no document refers to it until a command commits it, so until then no session may read it.",
+        "operationId": "upload_content_upload_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/content/": {
       "get": {
         "summary": "Thing Description",
