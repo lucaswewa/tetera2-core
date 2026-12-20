@@ -11,8 +11,8 @@
 //! commands applied by its writer, from `tetera2-document`; the `subscription` Thing, whose
 //! WebSocket clients follow the document on ([`subscription`]); the content store's blobs at
 //! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]), and on the
-//! `content` Thing's WebSocket, by priority ([`content`]); and with
-//! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store and the document's
+//! `content` Thing's WebSocket, by priority ([`content`]), which also takes uploads ([`upload`]);
+//! and with `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store and the document's
 //! journal are in the data root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>`
 //! says where. The journal is replayed before the server listens ([`document`]).
 //!
@@ -44,6 +44,7 @@ mod subscription;
 #[cfg(feature = "testing")]
 mod testing;
 mod token;
+mod upload;
 mod web_root;
 
 use std::io::{IsTerminal, Write};

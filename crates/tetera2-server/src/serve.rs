@@ -119,7 +119,7 @@ pub struct Options {
 ///
 /// The `document` Thing's commands go to the writer of [`Options::document`], which the
 /// `subscription` Thing's clients follow. The `content` Thing's clients fetch the store's content
-/// on sockets of their own.
+/// on sockets of their own, and upload files into it.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
     let subscription = Subscription::new(&options.document, options.store.clone());

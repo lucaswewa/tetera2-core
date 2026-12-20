@@ -81,6 +81,8 @@ impl std::error::Error for Error {
 /// refer to them. It is shared by threads, and its methods block on the disk.
 pub struct Store {
     disk: Disk,
+    /// The most bytes of blobs kept in memory.
+    budget: usize,
     memory: Mutex<Memory>,
     /// The documents that refer to each blob. A blob that none refers to isn't here.
     references: Mutex<HashMap<Handle, BTreeSet<DocumentId>>>,
@@ -92,6 +94,7 @@ impl Store {
     pub fn open(folder: &Path, memory: usize) -> Result<Store, Error> {
         Ok(Store {
             disk: Disk::open(folder)?,
+            budget: memory,
             memory: Mutex::new(Memory::new(memory)),
             references: Mutex::default(),
         })
@@ -101,7 +104,11 @@ impl Store {
     pub fn put(&self, bytes: &[u8]) -> Result<Handle, Error> {
         let handle = handle_of(bytes);
         self.disk.write(&handle, bytes)?;
-        lock(&self.memory).keep(handle, Arc::from(bytes));
+        // Copied only if memory may keep it, and outside the lock, which readers wait for.
+        if bytes.len() <= self.budget {
+            let kept = Arc::from(bytes);
+            lock(&self.memory).keep(handle, kept);
+        }
         Ok(handle)
     }
 
@@ -320,6 +327,24 @@ mod tests {
         );
         fs::remove_file(folder.file(&handle)).unwrap();
         assert_eq!(store.get(&handle).unwrap(), None, "nothing kept in memory");
+    }
+
+    #[test]
+    fn a_blob_put_is_kept_in_memory_only_within_the_budget() {
+        let folder = Folder::new("memory");
+        let store = Store::open(&folder.0, 8).unwrap();
+        let within = store.put(b"8 bytes!").unwrap();
+        let past = store.put(b"9 bytes!!").unwrap();
+        for handle in [within, past] {
+            fs::remove_file(folder.file(&handle)).unwrap();
+        }
+        let kept = store.get(&within).unwrap();
+        assert_eq!(kept.as_deref(), Some(&b"8 bytes!"[..]), "kept in memory");
+        assert_eq!(
+            store.get(&past).unwrap(),
+            None,
+            "past the budget, only on disk"
+        );
     }
 
     #[test]

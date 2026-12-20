@@ -10,7 +10,7 @@ Layered: each depends only on those below it, and the server is the only binary.
 
 | Crate | Holds | From |
 |---|---|---|
-| `tetera2-server` | the binary: the command line, `--managed`, `--web-root`, the routes of its own, the subscription, the data socket | C0.1 |
+| `tetera2-server` | the binary: the command line, `--managed`, `--web-root`, the routes of its own, the subscription, the data socket, uploads | C0.1 |
 | `tetera2-things` | the teta-wot Things: `system`, `document`, `jobs`, later the devices' clients | C1.2 |
 | `tetera2-graph` | the graph engine: operations, ports, parameters, recomputation | C5.1 |
 | `tetera2-io` | the file formats, to and from the document | C2.8 |
@@ -21,7 +21,7 @@ Layered: each depends only on those below it, and the server is the only binary.
 ## What's here
 
 ```
-crates/tetera2-server/   the server binary, and its own routes: content, the subscription and the data socket
+crates/tetera2-server/   the server binary, and its own routes: content, the subscription, the data socket, uploads
 crates/tetera2-things/   the teta-wot Things: system, and document, whose actions are the commands
 crates/tetera2-document/ the document: entities, transactions, snapshots, their one writer, its journal, its retained changes
 crates/tetera2-content/  the content store: blobs by their BLAKE3 handles, and who may read them
@@ -61,6 +61,7 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | `cargo run -p tetera2-document --example transactions` | C2.2's test program: a hundred transactions from four tasks at once, the versions they made, and the entities at the last |
 | `curl.exe -X POST http://127.0.0.1:5000/document/add_entity -H "Content-Type: application/json" --data-binary "@add.json"` | a command, to a server on `--listen 127.0.0.1:5000`: it answers `201` with the invocation, whose `href` gives its status, and with `/output` the acknowledgement, such as `{"version": 1, "id": 1}`. Each command's input, with its `key` and `base`, is in its Thing Description, `/document/` |
 | `ws://127.0.0.1:5000/subscription/socket` | the subscription, to a server on `--listen 127.0.0.1:5000`: send `{"type": "subscribe", "topic": "scene", "protocol": "0.1"}`, with `"since"` the last version you have, and the changes come, after a snapshot if you have none, at `/data/{hash}`. Managed, the token goes first, `{"authorization": "Bearer …"}` |
+| `curl.exe --data-binary "@mesh.ply" http://127.0.0.1:5000/content/upload` | an upload, to a server on `--listen 127.0.0.1:5000`: the file becomes content, and the answer is its handle, `{"handle": "…"}`. Nothing else changes, so no session may read it until a command commits it. Managed, the token goes in `Authorization` |
 | `cargo run -p tetera2-server --example data_socket -- 127.0.0.1:5000` | a client of the data socket, `ws://127.0.0.1:5000/content/socket`, against a server on `--listen 127.0.0.1:5000`: it takes ten snapshots' handles from the subscription, asks for them at mixed priorities, cancels two, and prints the answers as they come |
 | `cargo run -p tetera2-server -- --print-openapi` | the OpenAPI document; `--print-thing-descriptions`, every Thing's Description. Neither serves |
 | `cargo xtask contracts` | writes them again into [`contracts/`](contracts/README.md), the control plane's contract. The gate fails until they're the server's |
@@ -86,4 +87,6 @@ Milestone 2, a mesh on screen:
 - **C2.5:** the subscription, a WebSocket on which clients follow the document as it changes. One that reconnects resumes from the last version it applied, while the core retains the changes after it, the last 1,000; otherwise it's sent a snapshot, as content. A client that falls further behind is sent `resync`, the others untouched.
 - **C2.6:** the data socket, a WebSocket of a client's own on which it asks for content by its handle and cancels what it no longer wants. Each connection's requests are answered the highest priority first, and a request cancelled in time is never sent. A 200 MB response doesn't hold up commands.
 
-Next in the plan: uploads and the first jobs (C2.7).
+- **C2.7a:** uploads, `POST /content/upload`: a file becomes content, and its handle comes back. The document doesn't change.
+
+Next in the plan: the first jobs (C2.7b), on tetera2-protocol 0.1.1.
