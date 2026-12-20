@@ -36,14 +36,14 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
 - **The journal,** `journal.jsonl` in the data root ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md): a command is journaled).
   - **Each command the document applies is one JSON line:** the version it made, its session, its key, the version it was based on, and its edits.
   - **The line is on disk before the command is acknowledged:** written and flushed, then the version published, then the acknowledgement sent. A command takes about 0.9 ms with it here, most of it the flush.
-  - **It's replayed at start-up,** before the server listens: the document, version by version, and the writer's window of commands, so that a command sent again after a restart is answered as it was. The server logs what it replayed: the commands, the version, the entities and the snapshot's digest.
+  - **It's replayed at start-up,** before the server listens: the document, version by version, and the writer's window of commands, so that a command sent again after a restart is answered as it was. The server logs what it replayed: the lines, the version, the entities and the snapshot's digest.
   - **A torn last line,** which a stop mid-write leaves, is logged and cut off: its command was never acknowledged. Any other damaged line stops the start, with exit code 1, and the journal is left as it is.
   - **A journal is one core's at a time:** a second core on the same data root stops at start, with exit code 1.
   - **If it can't be written,** the core takes no more commands until it's started again: each ends with the error `InvocationError` and the reason.
 - **The subscription,** `GET /subscription/socket`, the `subscription` Thing's WebSocket: a client follows the document as it changes, and resumes where it left off ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 4). Its messages are tetera2-protocol 0.1's, in JSON text.
   - **Managed, its token** goes in the upgrade request's `Authorization` header, or, as a browser must send it, in the first message, `{"authorization": "Bearer …"}`. Another token gets `401` on the upgrade, or closes the socket (1008).
   - **The client sends one `subscribe {topic, since, protocol}`.** Its `protocol` is read first: another than `0.1` is answered `unsupported-protocol`. What isn't a `subscribe`, or a second message, is answered `invalid-message`. Either closes the socket (1008).
-  - **The first answer comes at once:** the changes after `since` while the core retains them, even none; otherwise a snapshot, whose content, `{topic, version, entities}`, is fetched at `/data/{hash}`. Then each change as it's applied, those that came while a message was being sent together in the next.
+  - **The first answer comes at once:** the changes after `since` while the core retains them, even none; otherwise a snapshot, whose content, `{topic, version, entities, jobs}`, is fetched at `/data/{hash}`. Then each change as it's applied, those that came while a message was being sent together in the next.
   - **The last 1,000 changes are retained,** in at most 8 MiB of JSON, after a restart too: the journal's replay retains them again.
   - **That's each client's bound too:** a client whose changes not yet sent are more is sent `resync`, and its socket closed (1000), even one that has stopped reading. The others aren't touched.
   - **The scene is the document:** both topics are sent every change, until something in the document isn't drawn.
@@ -65,6 +65,19 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **Up to 1 GiB.** A body larger is refused with `413`: before it's read when its `Content-Length` says so, otherwise as soon as it runs past. A body cut off is `400`.
   - **Managed, its token** goes in the `Authorization` header, which a browser's `fetch` can set. Another origin's page is refused with `403`, before anything is put.
   - **The store copies a blob for memory only when it keeps it,** outside the lock that its readers wait for.
+- **Jobs,** a command's long work, such as an import ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 2). No command starts one yet: C2.8's import is the first.
+  - **The command answers at once,** with its job's id, from 1 and never twice, while the job runs on.
+  - **Its start and its finish are the document's changes,** each under the command's session and key, with the job as it is after it: `running`; then `completed`, with what it made, or `error`, with why, which changes nothing else. So a client that follows the document misses neither, and the journal keeps both, in a line's `job`: `"start"`, `{"complete": {"id"}}` or `{"fail": {"id", "reason"}}`.
+  - **A snapshot lists the jobs running** at its version, in `jobs`. With none, it leaves `jobs` out, as a 0.1.0 core did: the same entities are then the same content.
+  - **A job whose work fails, panics, or makes edits that the document refuses** fails, with the reason.
+  - **Sent again with its key,** the command is answered with its job's start, and its work isn't run again. A job's finish is the core's, not a command: the writer's window doesn't keep it.
+  - **A job that was running when the core stopped fails** as the journal is replayed, before the server listens: "the core stopped before the job finished", its failure the journal's next line. The server logs how many.
+  - **The `jobs` Thing** lists the jobs running, `GET /jobs/running`: each one's id, the session and command that started it, and the version its start made. Priorities, progress and cancellation come in C4.1.
+  - **The contracts** have the `jobs` Thing's Description, and `GET /jobs/running` in the OpenAPI document.
+
+### Changed
+
+- **tetera2-protocol 0.1.1,** from 0.1.0: a change may carry its job, and a snapshot the jobs running. Without jobs, the core's changes and snapshots are as they were.
 
 ## [0.1.0] - 2026-12-19
 

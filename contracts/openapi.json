@@ -886,6 +886,86 @@
         }
       }
     },
+    "/jobs/running": {
+      "get": {
+        "summary": "The jobs running.",
+        "description": "## The jobs running.\n\nAt the document's latest version, by id. A client that follows the document has them from its snapshot and its changes.",
+        "operationId": "get_property_jobs_running_get",
+        "responses": {
+          "200": {
+            "description": "Value of running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/jobs_running_value"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/properties": {
+      "get": {
+        "summary": "Read All Properties",
+        "description": "Every property of `jobs` (`readallproperties`), or their changes (`observeallproperties`).",
+        "operationId": "read_all_properties_jobs_properties_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Each property's value, by name."
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-sent events: each observable property's new values, as events named after it. Ask for them with `Accept: text/event-stream`."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/": {
+      "get": {
+        "summary": "Thing Description",
+        "description": "The W3C Thing Description of `jobs`: its properties, actions and events, and how to use them.",
+        "operationId": "things_jobs_jobs__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThingDescription"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscription/socket": {
       "get": {
         "summary": "Socket",
@@ -2055,6 +2135,39 @@
           "input",
           "log"
         ]
+      },
+      "jobs_running_value": {
+        "type": "array",
+        "items": {
+          "description": "A job running.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "Its id, from 1.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "session": {
+              "description": "The session whose command started it.",
+              "type": "string"
+            },
+            "command": {
+              "description": "The command's key, which the job's changes carry.",
+              "type": "string"
+            },
+            "started": {
+              "description": "The version of the document its start made.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "id",
+            "session",
+            "command",
+            "started"
+          ]
+        }
       }
     },
     "securitySchemes": {

@@ -145,6 +145,7 @@ async fn send(
         command: key.0,
         base: base.0,
         edits: vec![edit],
+        job: None,
     };
     document.try_apply(transaction).await.map_err(refused)
 }

@@ -89,6 +89,7 @@ mod tests {
                 },
                 data: Data::new(),
             }],
+            job: None,
         }
     }
 
@@ -98,6 +99,7 @@ mod tests {
             session: transaction.session.clone(),
             command: transaction.command.clone(),
             operations: vec![],
+            job: None,
         })
     }
 

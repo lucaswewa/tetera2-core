@@ -82,6 +82,7 @@ async fn edit(document: &Document, task: u8) -> Vec<(u64, String)> {
             command: format!("c{n}"),
             base: document.snapshot().version(),
             edits,
+            job: None,
         };
         let applied = document.apply(transaction).await.expect("applied");
         let change = &applied.change;

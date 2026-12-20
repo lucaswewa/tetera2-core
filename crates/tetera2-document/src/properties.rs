@@ -169,6 +169,7 @@ impl Plan {
             command: format!("c{}", self.command),
             base: Version::new(model.version).unwrap(),
             edits: edits.collect(),
+            job: None,
         }
     }
 }
@@ -459,7 +460,7 @@ proptest! {
             }
             (replay, snapshot, again)
         });
-        prop_assert_eq!(replay, Replay { commands: applied as u64, torn: None });
+        prop_assert_eq!(replay, Replay { commands: applied as u64, torn: None, stopped: 0 });
         prop_assert_eq!(&*snapshot, &*kept);
         prop_assert_eq!(snapshot.digest(), kept.digest());
         let first = answers.iter().filter(|answer| remembered(answer));

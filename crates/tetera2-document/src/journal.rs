@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::recent::{Recent, WINDOW};
 use crate::retained::{self, RETAINED, Retained};
-use crate::transaction::{Edit, Refusal, Transaction};
+use crate::transaction::{Edit, JobStep, Refusal, Transaction};
 use crate::{Change, Snapshot, Version};
 
 /// Windows' `FILE_SHARE_READ`: while the journal is open, another process may read it, but not
@@ -25,6 +25,10 @@ const SHARE_READ: u32 = 0x1;
 
 /// Windows' `ERROR_SHARING_VIOLATION`: another process has the file open.
 const SHARING_VIOLATION: i32 = 32;
+
+/// Why a job that was running when the core stopped failed: nothing runs it once the document
+/// is opened again ([`Replay::stopped`]).
+pub const STOPPED: &str = "the core stopped before the job finished";
 
 /// A line of the journal, as the writer writes it: a transaction it applied, and the version
 /// that made.
@@ -35,6 +39,8 @@ struct Written<'a> {
     command: &'a str,
     base: Version,
     edits: &'a [Edit],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job: Option<&'a JobStep>,
 }
 
 /// A line of the journal, as replay reads it.
@@ -46,17 +52,24 @@ struct Read {
     command: String,
     base: Version,
     edits: Vec<Edit>,
+    /// Absent from a line that's no job's, as from every line before C2.7.
+    #[serde(default)]
+    job: Option<JobStep>,
 }
 
 /// What replaying a journal found ([`crate::Document::open`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Replay {
-    /// The commands replayed: the journal's whole lines.
+    /// The journal's whole lines replayed: each a command, or a job's finish.
     pub commands: u64,
     /// The length in bytes of a torn last line, if the journal had one: what a stop in the
     /// middle of writing a line leaves. Its command was never acknowledged, so it's dropped,
     /// and the journal is cut back to the end of the line before it.
     pub torn: Option<u64>,
+    /// The jobs that were running when the core stopped. Nothing runs them now, so each failed
+    /// as the journal was replayed ([`STOPPED`]): its failure is the journal's next line, and
+    /// the document's next version.
+    pub stopped: usize,
 }
 
 /// Why a journal couldn't be opened. Then nothing is replayed, and no document is started.
@@ -103,6 +116,8 @@ pub(crate) struct Replayed {
     pub(crate) recent: Recent,
     pub(crate) retained: Retained,
     pub(crate) report: Replay,
+    /// The lines of the stopped jobs' failures, to append.
+    failures: Vec<Vec<u8>>,
 }
 
 /// The journal, open for this process alone, at its end.
@@ -122,7 +137,8 @@ enum State {
 }
 
 impl Journal {
-    /// The journal at `path`, made if it isn't there, replayed. A torn last line is cut off.
+    /// The journal at `path`, made if it isn't there, replayed. A torn last line is cut off,
+    /// and the stopped jobs' failures appended.
     pub(crate) fn open(path: &Path) -> Result<(Journal, Replayed), JournalError> {
         let mut file = OpenOptions::new()
             .read(true)
@@ -138,6 +154,12 @@ impl Journal {
         }
         file.seek(SeekFrom::Start(whole))
             .map_err(JournalError::Io)?;
+        // After the replayed lines, and where the writer's lines go next.
+        if !replayed.failures.is_empty() {
+            file.write_all(&replayed.failures.concat())
+                .and_then(|()| file.sync_data())
+                .map_err(JournalError::Io)?;
+        }
         Ok((Journal::new(file, path), replayed))
     }
 
@@ -157,17 +179,9 @@ impl Journal {
         transaction: &Transaction,
         version: Version,
     ) -> Result<(), Refusal> {
-        let written = Written {
-            version,
-            session: &transaction.session,
-            command: &transaction.command,
-            base: transaction.base,
-            edits: &transaction.edits,
-        };
-        let mut line = serde_json::to_vec(&written).map_err(|e| Refusal::Journal {
+        let line = line_of(transaction, version).map_err(|e| Refusal::Journal {
             reason: format!("can't write its line: {e}"),
         })?;
-        line.push(b'\n');
         let interrupted = State::Failed("a write didn't finish".into());
         let mut file = match mem::replace(&mut self.state, interrupted) {
             State::Open(file) => file,
@@ -195,6 +209,21 @@ impl Journal {
     }
 }
 
+/// The line of `transaction`, which made `version`, with its newline.
+fn line_of(transaction: &Transaction, version: Version) -> serde_json::Result<Vec<u8>> {
+    let written = Written {
+        version,
+        session: &transaction.session,
+        command: &transaction.command,
+        base: transaction.base,
+        edits: &transaction.edits,
+        job: transaction.job.as_ref(),
+    };
+    let mut line = serde_json::to_vec(&written)?;
+    line.push(b'\n');
+    Ok(line)
+}
+
 /// Replays the journal in `file`, from its start: what it made, and the length of its whole
 /// lines, before any torn one.
 ///
@@ -202,7 +231,7 @@ impl Journal {
 /// remembered in the window as the writer remembered it; the last changes are retained. A torn
 /// last line is reported: one
 /// without its newline, or one that isn't JSON, as a stop mid-write leaves. Any other bad line
-/// is damage, and nothing is replayed.
+/// is damage, and nothing is replayed. Then each job still running fails ([`STOPPED`]).
 fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
     let mut reader = BufReader::new(file);
     let mut snapshot = Snapshot::empty();
@@ -246,6 +275,7 @@ fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
             command: read.command,
             base: read.base,
             edits: read.edits,
+            job: read.job,
         };
         // Without the writer's copy of each version: no one reads them.
         let (next, change) = snapshot
@@ -264,20 +294,51 @@ fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
         if latest.len() > RETAINED {
             latest.pop_front();
         }
-        recent.remember(transaction, change);
+        if transaction.is_command() {
+            recent.remember(transaction, change);
+        }
         commands += 1;
         whole += length as u64;
+    }
+    let mut failures = vec![];
+    let stopped: Vec<_> = snapshot.jobs().map(|(id, r)| (id, r.clone())).collect();
+    for (id, running) in stopped {
+        let failed = Transaction {
+            session: running.session,
+            command: running.command,
+            base: running.started,
+            edits: vec![],
+            job: Some(JobStep::Fail {
+                id,
+                reason: STOPPED.into(),
+            }),
+        };
+        // Refused only past the last version, when the document can apply nothing more.
+        let Ok((next, change)) = snapshot.after(&failed) else {
+            break;
+        };
+        failures.push(line_of(&failed, next.version()).map_err(|e| JournalError::Io(e.into()))?);
+        snapshot = next;
+        latest.push_back(Arc::new(change));
+        if latest.len() > RETAINED {
+            latest.pop_front();
+        }
     }
     let mut retained = Retained::new();
     for change in &latest {
         retained.push(change.version, retained::json(change));
     }
-    let report = Replay { commands, torn };
+    let report = Replay {
+        commands,
+        torn,
+        stopped: failures.len(),
+    };
     let replayed = Replayed {
         snapshot,
         recent,
         retained,
         report,
+        failures,
     };
     Ok((replayed, whole))
 }

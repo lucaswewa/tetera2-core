@@ -1300,8 +1300,8 @@ dependencies = [
 
 [[package]]
 name = "tetera2-protocol"
-version = "0.1.0"
-source = "git+https://github.com/lucaswewa/tetera2-protocol?tag=v0.1.0#ca2db2c0c94ce5c16e38f9f85598b9abf366b8ac"
+version = "0.1.1"
+source = "git+https://github.com/lucaswewa/tetera2-protocol?tag=v0.1.1#6990e945e27299ecc2cf789b37fb9cdcfbdab859"
 dependencies = [
  "meshopt-pure",
  "serde",

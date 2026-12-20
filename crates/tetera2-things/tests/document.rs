@@ -170,6 +170,7 @@ async fn a_command_is_the_transaction_of_its_session_and_key() {
             },
             data: Data::new(),
         }],
+        job: None,
     };
     let again = document.apply(same).await.unwrap();
     assert!(again.repeat, "{again:?}");
@@ -278,6 +279,7 @@ fn a_command_the_full_queue_cant_take_ends_busy_and_is_never_sent() {
                 command: format!("k{n}"),
                 base: Version::new(0).unwrap(),
                 edits: vec![Edit::Remove { id: entity(1) }],
+                job: None,
             };
             // One poll sends it; what's sent stays queued once the caller stops waiting.
             let mut sending = Box::pin(document.try_apply(waiting));

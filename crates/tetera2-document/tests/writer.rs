@@ -22,6 +22,7 @@ fn transaction(session: &str, command: usize, edits: Vec<Edit>) -> Transaction {
         command: format!("c{command}"),
         base: Version::new(0).unwrap(),
         edits,
+        job: None,
     }
 }
 

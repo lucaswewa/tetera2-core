@@ -6,10 +6,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tetera2_document::{
     Applied, Data, Document, Edit, EntityId, Handle, IDENTITY, JournalError, Material, Refusal,
-    Replay, Snapshot, Transaction, Transform, Version,
+    Replay, STOPPED, Snapshot, Transaction, Transform, Version,
 };
 use tokio::runtime::Runtime;
 
@@ -77,6 +77,7 @@ fn transaction(command: &str, base: u64, edits: Vec<Edit>) -> Transaction {
         command: command.into(),
         base: Version::new(base).unwrap(),
         edits,
+        job: None,
     }
 }
 
@@ -160,7 +161,8 @@ fn a_document_opened_again_is_as_it_was() {
         opened,
         Replay {
             commands: 0,
-            torn: None
+            torn: None,
+            stopped: 0
         },
         "a new journal"
     );
@@ -172,7 +174,8 @@ fn a_document_opened_again_is_as_it_was() {
         replay,
         Replay {
             commands: 5,
-            torn: None
+            torn: None,
+            stopped: 0
         }
     );
     assert_eq!(*snapshot, *kept);
@@ -344,6 +347,63 @@ fn a_command_sent_again_after_a_restart_is_answered_as_it_was() {
 }
 
 #[test]
+fn a_job_running_when_the_core_stopped_fails_as_its_journal_is_replayed() {
+    let folder = Folder::new("stopped");
+    let journal = folder.journal();
+    let start = transaction("k1", 0, vec![]);
+    let started = runtime().block_on(async {
+        let (document, _) = Document::open(&journal).unwrap();
+        // Work that never ends: the core stops first.
+        let work = std::future::pending();
+        document.run_job(start.clone(), work).await.unwrap()
+    });
+
+    // Opened again, the job fails at once, as the journal's next line, and the next command's
+    // line comes after it.
+    let next = transaction("k2", 2, vec![add("mesh", IDENTITY)]);
+    let (answers, snapshot, replay) = run(&journal, &[next]);
+    let report = Replay {
+        commands: 1,
+        torn: None,
+        stopped: 1,
+    };
+    assert_eq!(replay, report);
+    assert_eq!(answers[0].as_ref().unwrap().version().get(), 3);
+    assert_eq!((snapshot.len(), snapshot.jobs().len()), (1, 0));
+    let failure = json!({"version": 2, "session": "s1", "command": "k1", "base": 1, "edits": [],
+        "job": {"fail": {"id": 1, "reason": STOPPED}}});
+    let lines = lines(&journal);
+    assert_eq!(lines.len(), 3, "{lines:#?}");
+    assert_eq!((&lines[0]["job"], &lines[1]), (&json!("start"), &failure));
+    assert_eq!(
+        (&lines[2]["command"], &lines[2]["version"]),
+        (&json!("k2"), &json!(3))
+    );
+
+    // Opened again, it replays the failure, and fails nothing more. The command sent again is
+    // answered with the job's start, and its work isn't run again.
+    let again = runtime().block_on(async {
+        let (document, replay) = Document::open(&journal).unwrap();
+        let work = std::future::pending();
+        let answer = document.run_job(start, work).await.unwrap();
+        (replay, answer, document.snapshot())
+    });
+    let report = Replay {
+        commands: 3,
+        torn: None,
+        stopped: 0,
+    };
+    assert_eq!(
+        (again.0, again.1.change, again.1.repeat),
+        (report, started.change, true)
+    );
+    assert_eq!(
+        (again.2.version(), again.2.digest()),
+        (snapshot.version(), snapshot.digest())
+    );
+}
+
+#[test]
 fn a_torn_last_line_is_reported_cut_off_and_never_replayed() {
     // What a stop mid-write leaves: part of a line, or a line whose sectors reached the disk out
     // of order, so that it ends but isn't JSON.
@@ -366,7 +426,8 @@ fn a_torn_last_line_is_reported_cut_off_and_never_replayed() {
             replay,
             Replay {
                 commands: 3,
-                torn: Some(length)
+                torn: Some(length),
+                stopped: 0
             },
             "{case}"
         );
@@ -386,7 +447,8 @@ fn a_torn_last_line_is_reported_cut_off_and_never_replayed() {
             replay,
             Replay {
                 commands: 4,
-                torn: None
+                torn: None,
+                stopped: 0
             },
             "{case}"
         );
