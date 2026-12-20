@@ -84,7 +84,7 @@ fn the_things_come_first() {
         &local.0,
     );
     let port = server.listening();
-    assert_eq!(get(port, "/system/api_version").body, "\"0.1.0\"");
+    assert_eq!(get(port, "/system/api_version").body, "\"0.2.0\"");
     let directory = get(port, "/.well-known/wot");
     assert_eq!(directory.status, "HTTP/1.1 200 OK", "{directory:?}");
     assert_ne!(

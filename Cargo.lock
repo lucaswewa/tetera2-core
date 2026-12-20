@@ -1280,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "tetera2-content"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "tetera2-protocol",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "tetera2-document"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "proptest",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "tetera2-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "meshopt-pure",
  "tetera2-content",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "tetera2-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "futures-util",
@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "tetera2-things"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1745,7 +1745,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sha2",
  "toml",
