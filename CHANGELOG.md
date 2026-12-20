@@ -57,7 +57,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **Content its session may not read is `not-found`,** as content the core hasn't is. Content the core can't read is `failed`.
   - **Its socket is closed** on a frame it can't read, or a request whose id is in flight (1002); a text message (1003); more than 65,536 requests in flight (1008); and at a stop (1001).
   - **Content is read and framed off the async threads,** and the socket goes on taking the client's frames while it reads and sends: a cancellation takes its request out of the queue at once, even behind a large response.
-  - **A large response doesn't hold up commands:** in its test, they took a median of about 1.5 ms before a 200 MB response, while it waited unread, and while it was read.
+  - **A large response doesn't hold up commands:** in its test, their median was under 2 ms while a 200 MB response waited unread, and while it was read.
   - **The contracts** have the `content` Thing's Description, and `GET /content/socket` in the OpenAPI document.
 
 ## [0.1.0] - 2026-12-19
