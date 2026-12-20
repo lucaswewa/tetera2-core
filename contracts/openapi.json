@@ -885,6 +885,45 @@
           }
         }
       }
+    },
+    "/subscription/socket": {
+      "get": {
+        "summary": "Socket",
+        "description": "Follow the document, or the scene, as it changes: a WebSocket, whose messages are tetera2-protocol's subscription, in JSON. The token goes in the upgrade request's `Authorization` header or, from a browser, in the first message, `{\"authorization\": \"Bearer …\"}`. Then send one `subscribe`.",
+        "operationId": "socket_subscription_socket_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/subscription/": {
+      "get": {
+        "summary": "Thing Description",
+        "description": "The W3C Thing Description of `subscription`: its properties, actions and events, and how to use them.",
+        "operationId": "things_subscription_subscription__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThingDescription"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -397,6 +397,25 @@
     "security": "bearer_sc",
     "@context": "https://www.w3.org/2022/wot/td/v1.1"
   },
+  "subscription": {
+    "id": "urn:uuid:3b454798-982a-55fd-9c15-1c7fbf18c563",
+    "title": "Subscription",
+    "properties": {},
+    "actions": {},
+    "description": "Clients follow the document as it changes, and resume where they left off.",
+    "base": "http://localhost:5000/",
+    "securityDefinitions": {
+      "bearer_sc": {
+        "description": "A bearer token (RFC 6750)",
+        "scheme": "bearer",
+        "in": "header",
+        "name": "Authorization",
+        "format": "opaque"
+      }
+    },
+    "security": "bearer_sc",
+    "@context": "https://www.w3.org/2022/wot/td/v1.1"
+  },
   "system": {
     "id": "urn:uuid:923d27b2-15a1-59a1-b38a-feacc4049217",
     "title": "System",

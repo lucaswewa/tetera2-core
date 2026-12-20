@@ -15,6 +15,7 @@ use tokio::sync::Notify;
 
 use crate::data;
 use crate::sessions::Sessions;
+use crate::subscription::Subscription;
 use crate::web_root::{self, WebRoot};
 
 /// The exit code that asks a supervisor to start the server again (tetera2's ADR-0004):
@@ -92,8 +93,9 @@ pub struct Options {
     pub web_root: Option<WebRoot>,
     /// The names a request's `Host` may give ([`crate::hosts`]).
     pub hosts: Hosts,
-    /// The content store, which `/data/{hash}` serves ([`data`]). Without one, there is no such
-    /// route: the contracts need none.
+    /// The content store, which `/data/{hash}` serves ([`data`]), and where the subscription's
+    /// snapshots go. Without one, there is no such route, and no snapshot: the contracts need
+    /// neither.
     pub store: Option<Arc<Store>>,
     /// The document, which the `document` Thing's commands change: replayed from its journal,
     /// or for the contracts, in memory alone.
@@ -114,9 +116,11 @@ pub struct Options {
 /// 5. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
 ///
-/// The `document` Thing's commands go to the writer of [`Options::document`].
+/// The `document` Thing's commands go to the writer of [`Options::document`], which the
+/// `subscription` Thing's clients follow.
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
+    let subscription = Subscription::new(&options.document, options.store.clone());
     let mut builder = ThingServer::builder()
         // The API's version, not the release's: the contracts change only when the API does.
         .api_info(API_TITLE, API_VERSION)
@@ -125,6 +129,7 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .cors(Cors::origins([DESKTOP_ORIGIN]))
         .thing("system", System::default())
         .thing("document", tetera2_things::Document::default())
+        .thing("subscription", subscription)
         .service(Arc::new(options.document));
     if let Some(token) = options.token {
         sessions.add(&token);

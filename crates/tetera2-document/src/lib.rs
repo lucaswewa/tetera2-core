@@ -20,6 +20,9 @@
 //!   writer answers ([`Document::open`]). Replaying it rebuilds the document, version by
 //!   version, and the window of commands. A torn last line is reported and cut off
 //!   ([`Replay`]); any other bad line refuses the journal ([`JournalError`]).
+//! - **Clients follow it** as it changes ([`Follower`]): the writer retains the changes it
+//!   applied last, each in the protocol's JSON, so that a client that reconnects resumes where
+//!   it left off ([`RETAINED`]). The journal's replay retains them again.
 //! - **A snapshot** is the entities at one version ([`Snapshot`]). It never changes, and its
 //!   readers share it. Each entity is in an `Arc` of its own, copied when a transaction changes
 //!   it, so a version copies only the entities its transaction changes and shares the rest with
@@ -30,6 +33,7 @@
 
 mod journal;
 mod recent;
+mod retained;
 mod snapshot;
 mod transaction;
 mod writer;
@@ -42,9 +46,10 @@ pub use tetera2_protocol::{EntityId, Handle, Version};
 
 pub use journal::{JournalError, Replay};
 pub use recent::WINDOW;
+pub use retained::{Batch, RETAINED, RETAINED_BYTES};
 pub use snapshot::{Digest, Snapshot};
 pub use transaction::{Applied, Edit, Refusal, Transaction};
-pub use writer::{Document, QUEUE};
+pub use writer::{Document, Follower, QUEUE};
 
 /// The transform that leaves an entity where its data puts it.
 pub const IDENTITY: Transform = [

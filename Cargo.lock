@@ -1317,10 +1317,12 @@ dependencies = [
  "teta-wot",
  "tetera2-content",
  "tetera2-document",
+ "tetera2-protocol",
  "tetera2-things",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "tungstenite",
 ]
 
 [[package]]

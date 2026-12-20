@@ -15,7 +15,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - Any other session gets `404`, as for content the core hasn't, so that it can't learn by a hash what the core holds.
   - It's cached as immutable, `private`, with the handle as its `ETag`. `If-None-Match` gets `304`, after the read check.
   - A path that isn't 64 lowercase hex digits gets `400`.
-  - No document refers to content yet, so no session may read any.
+  - Every session may read the core's document, and so the content it refers to: the subscription's snapshots. With `--listen`, the anonymous session too.
 - **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
 - **`--data-root <folder>`,** with either mode: where the core keeps its data, its content store and the document's journal. By default, `%LOCALAPPDATA%\tetera2\data\`.
 - **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
@@ -40,6 +40,16 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **A torn last line,** which a stop mid-write leaves, is logged and cut off: its command was never acknowledged. Any other damaged line stops the start, with exit code 1, and the journal is left as it is.
   - **A journal is one core's at a time:** a second core on the same data root stops at start, with exit code 1.
   - **If it can't be written,** the core takes no more commands until it's started again: each ends with the error `InvocationError` and the reason.
+- **The subscription,** `GET /subscription/socket`, the `subscription` Thing's WebSocket: a client follows the document as it changes, and resumes where it left off ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md), decision 4). Its messages are tetera2-protocol 0.1's, in JSON text.
+  - **Managed, its token** goes in the upgrade request's `Authorization` header, or, as a browser must send it, in the first message, `{"authorization": "Bearer …"}`. Another token gets `401` on the upgrade, or closes the socket (1008).
+  - **The client sends one `subscribe {topic, since, protocol}`.** Its `protocol` is read first: another than `0.1` is answered `unsupported-protocol`. What isn't a `subscribe`, or a second message, is answered `invalid-message`. Either closes the socket (1008).
+  - **The first answer comes at once:** the changes after `since` while the core retains them, even none; otherwise a snapshot, whose content, `{topic, version, entities}`, is fetched at `/data/{hash}`. Then each change as it's applied, those that came while a message was being sent together in the next.
+  - **The last 1,000 changes are retained,** in at most 8 MiB of JSON, after a restart too: the journal's replay retains them again.
+  - **That's each client's bound too:** a client whose changes not yet sent are more is sent `resync`, and its socket closed (1000), even one that has stopped reading. The others aren't touched.
+  - **The scene is the document:** both topics are sent every change, until something in the document isn't drawn.
+  - **A stop closes the sockets** (1001), rather than waiting for them.
+  - **Each snapshot stays in the content store** until garbage collection comes (C4.7).
+  - **The contracts** have the `subscription` Thing's Description, and `GET /subscription/socket` in the OpenAPI document.
 
 ## [0.1.0] - 2026-12-19
 

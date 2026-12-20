@@ -8,7 +8,8 @@
 //!   with `--allow-host` ([`hosts`]).
 //!
 //! Either way it serves the `system` and `document` Things, from `tetera2-things`, the document's
-//! commands applied by its writer, from `tetera2-document`; the content store's blobs at
+//! commands applied by its writer, from `tetera2-document`; the `subscription` Thing, whose
+//! WebSocket clients follow the document on ([`subscription`]); the content store's blobs at
 //! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]); and with
 //! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store and the document's
 //! journal are in the data root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>`
@@ -36,6 +37,7 @@ mod hosts;
 mod managed;
 mod serve;
 mod sessions;
+mod subscription;
 #[cfg(feature = "testing")]
 mod testing;
 mod token;
