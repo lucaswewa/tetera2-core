@@ -9,8 +9,10 @@
 //!   `Principal::current`. Each session's token is compared in constant time, by teta-wot's own
 //!   bearer check.
 //! - **A session reads the documents it may read,** and through them their blobs
-//!   ([`tetera2_content::Store::read`]). No command refers to a blob before C2.8's `import`:
-//!   until then, only the test routes let a session read a document ([`crate::testing`]).
+//!   ([`tetera2_content::Store::read`]). Every session may read the core's one document,
+//!   [`DOCUMENT`], the anonymous one too: its snapshots, which the subscription makes
+//!   ([`crate::subscription`]). Only the test routes let a session read others
+//!   ([`crate::testing`]).
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -22,6 +24,10 @@ use teta_wot::http::axum::http::request::Parts;
 use teta_wot::server::{Authenticator, Rejection, Security};
 use teta_wot::td::SecurityScheme;
 use tetera2_content::DocumentId;
+
+/// The core's document, the one there is until tetera2's sessions come (C8.1): the content it
+/// refers to, which every session may read, is the subscription's snapshots.
+pub const DOCUMENT: DocumentId = DocumentId(0);
 
 /// The sessions, shared by the routes and teta-wot's authentication. A copy is the same
 /// sessions.
@@ -57,15 +63,20 @@ impl Sessions {
         id
     }
 
-    /// The documents that the session `id` may read. The anonymous session, `None`, may read
-    /// none yet.
+    /// The documents that the session `id` may read: [`DOCUMENT`], and those it was let read.
+    /// The anonymous session, `None`, may read `DOCUMENT` alone, and a session the server
+    /// doesn't know, none.
     pub fn documents(&self, id: Option<&str>) -> BTreeSet<DocumentId> {
-        id.and_then(|id| {
-            let all = self.snapshot();
-            let session = all.iter().find(|session| session.id == id)?;
-            Some(session.documents.clone())
-        })
-        .unwrap_or_default()
+        let Some(id) = id else {
+            return BTreeSet::from([DOCUMENT]);
+        };
+        let all = self.snapshot();
+        let Some(session) = all.iter().find(|session| session.id == id) else {
+            return BTreeSet::new();
+        };
+        let mut documents = session.documents.clone();
+        documents.insert(DOCUMENT);
+        documents
     }
 
     /// Lets the session `id` read `document`. Only the test routes do, until documents refer to
@@ -159,11 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn a_session_reads_no_document_until_it_may() {
+    fn a_session_reads_the_core_s_document_alone_until_it_may_read_others() {
         let sessions = Sessions::default();
         let id = sessions.add("first");
-        assert!(sessions.documents(Some(&id)).is_empty());
-        assert!(sessions.documents(None).is_empty(), "the anonymous session");
+        let document = BTreeSet::from([DOCUMENT]);
+        assert_eq!(sessions.documents(Some(&id)), document);
+        assert_eq!(sessions.documents(None), document, "the anonymous session");
         assert!(sessions.documents(Some("s9")).is_empty(), "no such session");
     }
 

@@ -2,6 +2,7 @@
 //! before the writer answers (tetera2's ADR-0002: a command is journaled). Replaying it rebuilds
 //! the document.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
@@ -14,8 +15,9 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::recent::{Recent, WINDOW};
+use crate::retained::{self, RETAINED, Retained};
 use crate::transaction::{Edit, Refusal, Transaction};
-use crate::{Snapshot, Version};
+use crate::{Change, Snapshot, Version};
 
 /// Windows' `FILE_SHARE_READ`: while the journal is open, another process may read it, but not
 /// write it, rename it or delete it. So two cores can't append to one journal.
@@ -94,11 +96,12 @@ impl std::error::Error for JournalError {
     }
 }
 
-/// What replaying a journal made: the document at its last line, and the window of the commands
-/// applied last, as the writer had them.
+/// What replaying a journal made: the document at its last line, the window of the commands
+/// applied last, and the changes retained, as the writer had them.
 pub(crate) struct Replayed {
     pub(crate) snapshot: Snapshot,
     pub(crate) recent: Recent,
+    pub(crate) retained: Retained,
     pub(crate) report: Replay,
 }
 
@@ -196,13 +199,16 @@ impl Journal {
 /// lines, before any torn one.
 ///
 /// Each line is a transaction, applied in order to the snapshot the lines before it made, and
-/// remembered in the window as the writer remembered it. A torn last line is reported: one
+/// remembered in the window as the writer remembered it; the last changes are retained. A torn
+/// last line is reported: one
 /// without its newline, or one that isn't JSON, as a stop mid-write leaves. Any other bad line
 /// is damage, and nothing is replayed.
 fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
     let mut reader = BufReader::new(file);
     let mut snapshot = Snapshot::empty();
     let mut recent = Recent::new(WINDOW);
+    // The last changes, made into JSON only at the end: the others aren't retained.
+    let mut latest: VecDeque<Arc<Change>> = VecDeque::with_capacity(RETAINED + 1);
     let (mut commands, mut whole, mut torn) = (0, 0, None);
     let mut line = vec![];
     loop {
@@ -253,14 +259,24 @@ fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
             )));
         }
         snapshot = next;
-        recent.remember(transaction, Arc::new(change));
+        let change = Arc::new(change);
+        latest.push_back(Arc::clone(&change));
+        if latest.len() > RETAINED {
+            latest.pop_front();
+        }
+        recent.remember(transaction, change);
         commands += 1;
         whole += length as u64;
+    }
+    let mut retained = Retained::new();
+    for change in &latest {
+        retained.push(change.version, retained::json(change));
     }
     let report = Replay { commands, torn };
     let replayed = Replayed {
         snapshot,
         recent,
+        retained,
         report,
     };
     Ok((replayed, whole))

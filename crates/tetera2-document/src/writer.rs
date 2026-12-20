@@ -6,23 +6,41 @@ use std::sync::Arc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::Snapshot;
 use crate::journal::{Journal, JournalError, Replay};
 use crate::recent::{Recent, Seen, WINDOW};
+use crate::retained::{self, Batch, Retained};
 use crate::transaction::{Applied, Refusal, Transaction};
+use crate::{Snapshot, Version};
 
 /// How many transactions may wait for the writer. Past it, [`Document::apply`] waits for room,
 /// and [`Document::try_apply`] refuses with [`Refusal::Busy`].
 pub const QUEUE: usize = 256;
 
-/// The document: a handle to its writer, and to the snapshot it published last.
+/// The document: a handle to its writer, and to what it published last.
 ///
 /// Clones are handles to the same document, for each task that reads or writes. The writer stops
 /// once every handle is gone, after it has applied what was sent.
 #[derive(Debug, Clone)]
 pub struct Document {
     requests: mpsc::Sender<Request>,
-    published: watch::Receiver<Arc<Snapshot>>,
+    published: watch::Receiver<Published>,
+}
+
+/// What the writer publishes after each transaction: the snapshot of the latest version, and the
+/// changes retained up to it. One value, so that a reader finds the two at one version.
+#[derive(Debug)]
+struct Published {
+    snapshot: Arc<Snapshot>,
+    retained: Retained,
+}
+
+/// A reader of the document as it changes, for a client that follows it.
+///
+/// Each follower waits on its own: [`Follower::changed`] waits for a transaction applied after
+/// what it last read. It doesn't keep the writer running.
+#[derive(Debug, Clone)]
+pub struct Follower {
+    published: watch::Receiver<Published>,
 }
 
 /// A transaction for the writer, and where to answer.
@@ -40,7 +58,12 @@ impl Document {
     ///
     /// Outside a Tokio runtime, as `tokio::spawn` does.
     pub fn start() -> Document {
-        Document::spawn(Snapshot::empty(), Recent::new(WINDOW), None)
+        Document::spawn(
+            Snapshot::empty(),
+            Recent::new(WINDOW),
+            Retained::new(),
+            None,
+        )
     }
 
     /// The document kept in the journal at `path`, made if it isn't there, and its writer, a
@@ -48,7 +71,9 @@ impl Document {
     ///
     /// - **The journal is replayed first,** on the calling thread, before this returns: each
     ///   line applied in order, to make the version it says, and remembered in the window
-    ///   ([`WINDOW`]). So a command sent again after a restart is still answered as it was.
+    ///   ([`WINDOW`]). So a command sent again after a restart is still answered as it was, and
+    ///   the last changes are retained ([`RETAINED`](crate::RETAINED)) for the clients that
+    ///   resume.
     /// - **A torn last line,** which a stop mid-write leaves, is reported ([`Replay::torn`]) and
     ///   cut off: its command was never acknowledged. Any other bad line refuses the whole
     ///   journal ([`JournalError::Damaged`]).
@@ -63,16 +88,29 @@ impl Document {
     /// Outside a Tokio runtime, as `tokio::spawn` does.
     pub fn open(path: &Path) -> Result<(Document, Replay), JournalError> {
         let (journal, replayed) = Journal::open(path)?;
-        let document = Document::spawn(replayed.snapshot, replayed.recent, Some(journal));
+        let document = Document::spawn(
+            replayed.snapshot,
+            replayed.recent,
+            replayed.retained,
+            Some(journal),
+        );
         Ok((document, replayed.report))
     }
 
-    /// The document at `snapshot`, with the window `recent`, and its writer, which keeps what it
-    /// applies in `journal`, if there is one.
-    fn spawn(snapshot: Snapshot, recent: Recent, journal: Option<Journal>) -> Document {
+    /// The document at `snapshot`, with the window `recent` and the changes `retained`, and its
+    /// writer, which keeps what it applies in `journal`, if there is one.
+    fn spawn(
+        snapshot: Snapshot,
+        recent: Recent,
+        retained: Retained,
+        journal: Option<Journal>,
+    ) -> Document {
         let (requests, queued) = mpsc::channel(QUEUE);
         let latest = Arc::new(snapshot);
-        let (publish, published) = watch::channel(Arc::clone(&latest));
+        let (publish, published) = watch::channel(Published {
+            snapshot: Arc::clone(&latest),
+            retained,
+        });
         let writer = Writer {
             latest,
             recent,
@@ -88,7 +126,14 @@ impl Document {
 
     /// The snapshot of the latest version.
     pub fn snapshot(&self) -> Arc<Snapshot> {
-        Arc::clone(&self.published.borrow())
+        Arc::clone(&self.published.borrow().snapshot)
+    }
+
+    /// A follower of the document, which has read nothing yet.
+    pub fn follow(&self) -> Follower {
+        Follower {
+            published: self.published.clone(),
+        }
     }
 
     /// Applies `transaction` after those sent before it: its change, or why it was refused.
@@ -124,6 +169,38 @@ impl Document {
     }
 }
 
+impl Follower {
+    /// The snapshot of the latest version.
+    pub fn snapshot(&mut self) -> Arc<Snapshot> {
+        Arc::clone(&self.published.borrow_and_update().snapshot)
+    }
+
+    /// The changes after `version`, up to the latest, if they're all retained
+    /// ([`RETAINED`](crate::RETAINED)): none if `version` is the latest. `None` if some of them
+    /// are no longer, or if the document never made `version`.
+    pub fn after(&mut self, version: Version) -> Option<Batch> {
+        let published = self.published.borrow_and_update();
+        published
+            .retained
+            .after(version, published.snapshot.version())
+    }
+
+    /// Whether a client that has the changes up to `version` has fallen behind: some of those
+    /// after it are no longer retained, or the document never made `version`.
+    pub fn behind(&mut self, version: Version) -> bool {
+        let published = self.published.borrow_and_update();
+        !published
+            .retained
+            .has_after(version, published.snapshot.version())
+    }
+
+    /// Waits for a transaction applied after the version this follower last read: `false` once
+    /// the writer has stopped, as no transaction will come.
+    pub async fn changed(&mut self) -> bool {
+        self.published.changed().await.is_ok()
+    }
+}
+
 impl Request {
     /// A request for `transaction`, and where its answer comes.
     fn new(transaction: Transaction) -> (Request, oneshot::Receiver<Result<Applied, Refusal>>) {
@@ -156,7 +233,7 @@ struct Writer {
     recent: Recent,
     /// Where it keeps each transaction it applies: none for a document in memory alone.
     journal: Option<Journal>,
-    publish: watch::Sender<Arc<Snapshot>>,
+    publish: watch::Sender<Published>,
 }
 
 impl Writer {
@@ -184,9 +261,14 @@ impl Writer {
             journal.append(&transaction, snapshot.version()).await?;
         }
         self.latest = Arc::new(snapshot);
-        // Before the answer, so that whoever it answers can read the version.
-        self.publish.send_replace(Arc::clone(&self.latest));
         let change = Arc::new(change);
+        // Before the answer, so that whoever it answers can read the version, and with its
+        // change, which those who follow the document are sent.
+        let json = retained::json(&change);
+        self.publish.send_modify(|published| {
+            published.snapshot = Arc::clone(&self.latest);
+            published.retained.push(change.version, json);
+        });
         self.recent.remember(transaction, Arc::clone(&change));
         Ok(Applied {
             change,
@@ -254,7 +336,7 @@ mod tests {
         let mut recent = Recent::new(WINDOW);
         recent.remember(before.clone(), Arc::new(change));
         let journal = Journal::new(file, &path);
-        let document = Document::spawn(snapshot, recent, Some(journal));
+        let document = Document::spawn(snapshot, recent, Retained::new(), Some(journal));
 
         let refused = document.apply(added("k2")).await.unwrap_err();
         let Refusal::Journal { reason } = &refused else {

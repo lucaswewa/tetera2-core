@@ -19,10 +19,18 @@ serde_json.workspace = true
 teta-wot.workspace = true
 tetera2-content.workspace = true
 tetera2-document.workspace = true
+# The subscription's messages.
+tetera2-protocol.workspace = true
 tetera2-things.workspace = true
-tokio.workspace = true
+# Its own features too, which teta-wot's would otherwise give it: the subscription's channels and
+# timeouts.
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+# A client of the subscription's WebSocket.
+tungstenite.workspace = true
 
 [lints]
 workspace = true
