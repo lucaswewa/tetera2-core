@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use teta_wot::server::{Hosts, shutdown_signal};
 use tetera2_content::Store;
+use tetera2_document::Document;
 use tokio::net::TcpListener;
 
 use crate::VERSION;
@@ -32,11 +33,12 @@ use crate::web_root::WebRoot;
 pub const GRACE: Duration = Duration::from_secs(3);
 
 /// Runs the server as the desktop app's sidecar, with `web_root` served at `/` if there is one,
-/// and the content of `store` at `/data/`.
+/// the content of `store` at `/data/`, and the commands of `document`.
 pub async fn run(
     restart: Restart,
     web_root: Option<WebRoot>,
     store: Arc<Store>,
+    document: Document,
 ) -> Result<Stopped, String> {
     let token = Token::write(&token::folder()?)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -49,6 +51,7 @@ pub async fn run(
         web_root,
         hosts: Hosts::loopback(),
         store: Some(store),
+        document,
     })?;
 
     let line = ready_line(port, std::process::id(), token.path())?;

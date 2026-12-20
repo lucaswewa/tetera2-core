@@ -16,14 +16,19 @@
 //!   other edits is refused ([`Refusal::Reused`]).
 //! - **The queue is bounded** ([`QUEUE`]): past it, [`Document::try_apply`] refuses with
 //!   [`Refusal::Busy`] rather than waiting.
+//! - **The journal** keeps each transaction applied, one JSON line each, on disk before the
+//!   writer answers ([`Document::open`]). Replaying it rebuilds the document, version by
+//!   version, and the window of commands. A torn last line is reported and cut off
+//!   ([`Replay`]); any other bad line refuses the journal ([`JournalError`]).
 //! - **A snapshot** is the entities at one version ([`Snapshot`]). It never changes, and its
 //!   readers share it. Each entity is in an `Arc` of its own, copied when a transaction changes
 //!   it, so a version copies only the entities its transaction changes and shares the rest with
-//!   the version before it.
+//!   the version before it. Its [`Digest`] tells whether two are the same.
 //!
 //! Clients change it with commands, the `document` Thing's actions (`tetera2-things`): each one
 //! a transaction.
 
+mod journal;
 mod recent;
 mod snapshot;
 mod transaction;
@@ -35,8 +40,9 @@ mod properties;
 pub use tetera2_protocol::scene::{Change, Data, Entity, Material, Operation, Transform};
 pub use tetera2_protocol::{EntityId, Handle, Version};
 
+pub use journal::{JournalError, Replay};
 pub use recent::WINDOW;
-pub use snapshot::Snapshot;
+pub use snapshot::{Digest, Snapshot};
 pub use transaction::{Applied, Edit, Refusal, Transaction};
 pub use writer::{Document, QUEUE};
 

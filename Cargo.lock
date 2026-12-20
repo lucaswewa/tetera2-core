@@ -1290,7 +1290,10 @@ dependencies = [
 name = "tetera2-document"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "proptest",
+ "serde",
+ "serde_json",
  "tetera2-protocol",
  "tokio",
 ]

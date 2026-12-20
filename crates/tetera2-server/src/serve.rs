@@ -95,6 +95,9 @@ pub struct Options {
     /// The content store, which `/data/{hash}` serves ([`data`]). Without one, there is no such
     /// route: the contracts need none.
     pub store: Option<Arc<Store>>,
+    /// The document, which the `document` Thing's commands change: replayed from its journal,
+    /// or for the contracts, in memory alone.
+    pub document: Document,
 }
 
 /// The core's server: its Things and its own routes, and around them, outermost first,
@@ -111,8 +114,7 @@ pub struct Options {
 /// 5. the Things, which check the token route by route. Their descriptions, the directory and
 ///    the API's docs stay public, so that clients can learn what to send.
 ///
-/// The `document` Thing's commands go to the document's writer, a task that it starts on the
-/// current Tokio runtime.
+/// The `document` Thing's commands go to the writer of [`Options::document`].
 pub fn server(options: Options) -> Result<ThingServer, String> {
     let sessions = Sessions::default();
     let mut builder = ThingServer::builder()
@@ -123,7 +125,7 @@ pub fn server(options: Options) -> Result<ThingServer, String> {
         .cors(Cors::origins([DESKTOP_ORIGIN]))
         .thing("system", System::default())
         .thing("document", tetera2_things::Document::default())
-        .service(Arc::new(Document::start()));
+        .service(Arc::new(options.document));
     if let Some(token) = options.token {
         sessions.add(&token);
         // teta-wot checks requests with the authenticator, the sessions. Its `security` still
@@ -188,6 +190,7 @@ mod tests {
             web_root: None,
             hosts: Hosts::loopback(),
             store: None,
+            document: Document::start(),
         })
         .unwrap()
     }

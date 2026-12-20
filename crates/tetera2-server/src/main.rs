@@ -10,8 +10,9 @@
 //! Either way it serves the `system` and `document` Things, from `tetera2-things`, the document's
 //! commands applied by its writer, from `tetera2-document`; the content store's blobs at
 //! `/data/{hash}`, to the sessions that may read them ([`data`], [`sessions`]); and with
-//! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store is in the data
-//! root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>` says where.
+//! `--web-root <folder>`, that folder at `/` ([`web_root`]). The content store and the document's
+//! journal are in the data root, `%LOCALAPPDATA%\tetera2\data\` unless `--data-root <folder>`
+//! says where. The journal is replayed before the server listens ([`document`]).
 //!
 //! It can also print the control plane's contract and exit, serving nothing ([`contracts`]):
 //! `--print-openapi` and `--print-thing-descriptions`.
@@ -24,7 +25,7 @@
 //! | 0 | It stopped as it was asked to |
 //! | 75 | It stopped to be started again ([`serve::RESTART`]) |
 //! | 2 | The command line is wrong |
-//! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder, a data root it can't use |
+//! | 1 | Anything else: a port in use, a token it can't write, a web root that isn't a folder, a data root it can't use, a journal that's damaged or that another core has open |
 //!
 //! Built with the feature `testing`, for its tests, it also serves routes that put content and
 //! start sessions ([`testing`]). A release is built without it.
@@ -42,13 +43,15 @@ mod web_root;
 
 use std::io::{IsTerminal, Write};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Instant;
 
 use clap::{ArgGroup, Parser};
 use teta_wot::server::{DEFAULT_SHUTDOWN_GRACE, shutdown_signal};
 use tetera2_content::Store;
+use tetera2_document::Document;
 use tokio::net::TcpListener;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -93,7 +96,8 @@ struct Cli {
     #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
     web_root: Option<PathBuf>,
     /// Keep the core's data in this folder, made if it isn't there: its content store, in
-    /// content\. By default, %LOCALAPPDATA%\tetera2\data\.
+    /// content\, and the document's journal, journal.jsonl. By default,
+    /// %LOCALAPPDATA%\tetera2\data\.
     #[arg(long, value_name = "FOLDER", conflicts_with_all = ["print_openapi", "print_thing_descriptions"])]
     data_root: Option<PathBuf>,
     /// Print the OpenAPI document, the contract's openapi.json, and exit.
@@ -120,9 +124,11 @@ async fn main() -> ExitCode {
     let restart = Restart::default();
     let stopped = match served(&cli) {
         Err(why) => Err(why),
-        Ok((web_root, store)) => match cli.listen {
-            Some(address) => listen(address, &cli.allow_host, web_root, store, restart).await,
-            None => managed::run(restart, web_root, store).await,
+        Ok((web_root, store, document)) => match cli.listen {
+            Some(address) => {
+                listen(address, &cli.allow_host, web_root, store, document, restart).await
+            }
+            None => managed::run(restart, web_root, store, document).await,
         },
     };
     match stopped {
@@ -153,15 +159,43 @@ fn print(contract: Result<String, String>) -> ExitCode {
     }
 }
 
-/// What either mode serves besides its Things: the web root, if there is one, and the content
-/// store, in the data root.
-fn served(cli: &Cli) -> Result<(Option<WebRoot>, Arc<Store>), String> {
+/// What either mode serves: the web root, if there is one, and from the data root, the content
+/// store and the document.
+fn served(cli: &Cli) -> Result<(Option<WebRoot>, Arc<Store>, Document), String> {
     let web_root = cli.web_root.as_deref().map(WebRoot::new).transpose()?;
     let data_root = match &cli.data_root {
         Some(folder) => folder.clone(),
         None => data::default_root()?,
     };
-    Ok((web_root, data::open(&data_root)?))
+    // The store first: it makes the data root if it isn't there.
+    let store = data::open(&data_root)?;
+    Ok((web_root, store, document(&data_root)?))
+}
+
+/// The document, replayed from its journal in the data root, `journal.jsonl`, made if it isn't
+/// there. From then on each command it applies is on disk before it's acknowledged.
+fn document(root: &Path) -> Result<Document, String> {
+    let path = root.join("journal.jsonl");
+    let started = Instant::now();
+    let (document, replay) = Document::open(&path)
+        .map_err(|e| format!("can't open the document's journal {}: {e}", path.display()))?;
+    let snapshot = document.snapshot();
+    tracing::info!(
+        "replayed {} commands from {} in {:.0?}: version {}, {} entities, digest {}",
+        replay.commands,
+        path.display(),
+        started.elapsed(),
+        snapshot.version(),
+        snapshot.len(),
+        snapshot.digest()
+    );
+    if let Some(torn) = replay.torn {
+        tracing::warn!(
+            "the journal's last line was torn, {torn} bytes, by a stop as it was written: its \
+             command was never acknowledged, and the line is cut off"
+        );
+    }
+    Ok(document)
 }
 
 /// Serves on `address` until Ctrl-C, saying where on stdout.
@@ -170,6 +204,7 @@ async fn listen(
     allowed: &[String],
     web_root: Option<WebRoot>,
     store: Arc<Store>,
+    document: Document,
     restart: Restart,
 ) -> Result<Stopped, String> {
     let listener = TcpListener::bind(address)
@@ -182,6 +217,7 @@ async fn listen(
         web_root,
         hosts: hosts::for_address(address.ip(), allowed),
         store: Some(store),
+        document,
     })?;
     if address.ip().is_unspecified() && allowed.is_empty() {
         tracing::warn!(

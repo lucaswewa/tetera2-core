@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use teta_wot::server::{Cors, Hosts, HttpOptions, Security, openapi, thing_description};
+use tetera2_document::Document;
 use tetera2_things::API_VERSION;
 
 use crate::serve::{self, API_TITLE, DESKTOP_ORIGIN, Options};
@@ -57,6 +58,7 @@ fn things() -> Result<teta_wot::server::ThingServer, String> {
         web_root: None,
         hosts: Hosts::loopback(),
         store: None,
+        document: Document::start(),
     })
 }
 

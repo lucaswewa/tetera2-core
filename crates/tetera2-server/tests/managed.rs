@@ -1,5 +1,6 @@
 //! The managed mode, as tetera2's desktop app sees it (tetera2's ADR-0004): the ready line, the
-//! port answering, the token, and stopping when stdin closes.
+//! port answering, the token, and stopping when stdin closes. A sidecar whose data root another
+//! core has writes no ready line.
 
 mod common;
 
@@ -27,8 +28,10 @@ fn the_sidecar_is_ready_answers_and_stops_when_stdin_closes() {
 #[test]
 fn two_sidecars_have_their_own_ports_and_tokens() {
     let local = Folder::new("two");
-    let mut first = Server::start(&["--managed"], &local.0);
-    let mut second = Server::start(&["--managed"], &local.0);
+    // Each with its own data root: a journal is one core's at a time.
+    let (a, b) = (local.0.join("a"), local.0.join("b"));
+    let mut first = Server::start(&["--managed", "--data-root", a.to_str().unwrap()], &local.0);
+    let mut second = Server::start(&["--managed", "--data-root", b.to_str().unwrap()], &local.0);
     let (a, b) = (first.ready(&local.0), second.ready(&local.0));
     assert_ne!(a.port, b.port);
     assert_ne!(a.token, b.token);
@@ -44,6 +47,31 @@ fn two_sidecars_have_their_own_ports_and_tokens() {
         second.exited(STOPPED_WITHIN).and_then(|s| s.code()),
         Some(0)
     );
+}
+
+#[test]
+fn a_second_sidecar_on_the_data_root_exits_without_a_ready_line() {
+    let local = Folder::new("second-sidecar");
+    let mut first = Server::start(&["--managed"], &local.0);
+    let ready = first.ready(&local.0);
+    let mut second = Server::start(&["--managed"], &local.0);
+    let status = second.exited(READY_WITHIN).expect("it exits");
+    assert_eq!(status.code(), Some(1));
+    assert!(second.no_more_lines(), "no ready line");
+    let tokens: Vec<_> = std::fs::read_dir(ready.token.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(
+        tokens,
+        std::slice::from_ref(&ready.token),
+        "the first's token alone"
+    );
+
+    // The first serves on.
+    assert_eq!(get(ready.port, "/.well-known/wot"), "HTTP/1.1 200 OK");
+    first.close_stdin();
+    assert_eq!(first.exited(STOPPED_WITHIN).and_then(|s| s.code()), Some(0));
 }
 
 #[test]

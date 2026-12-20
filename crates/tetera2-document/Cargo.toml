@@ -8,8 +8,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The snapshot's digest.
+blake3.workspace = true
+# The journal's lines.
+serde.workspace = true
+serde_json.workspace = true
 tetera2-protocol.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
 proptest.workspace = true
