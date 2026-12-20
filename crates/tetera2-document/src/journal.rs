@@ -10,8 +10,8 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use serde_json::error::Category;
 
 use crate::recent::{Recent, WINDOW};
 use crate::transaction::{Edit, Refusal, Transaction};
@@ -226,8 +226,10 @@ fn replay(file: &File) -> Result<(Replayed, u64), JournalError> {
             Ok(read) => read,
             // A stop mid-write can also leave a last line that ends but isn't JSON, when its
             // sectors reached the disk out of order. JSON that isn't a line is damage, even last:
-            // a newer core's line, say, which this one mustn't cut off.
-            Err(error) if last && matches!(error.classify(), Category::Syntax | Category::Eof) => {
+            // a newer core's line, say, which this one mustn't cut off. So the line is read again
+            // as any JSON at all: serde_json's errors can't tell the two apart, as it calls a
+            // value of the wrong shape a syntax error too. It reads any depth without recursing.
+            Err(_) if last && serde_json::from_slice::<IgnoredAny>(text).is_err() => {
                 torn = Some(length as u64);
                 break;
             }

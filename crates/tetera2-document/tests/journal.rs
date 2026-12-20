@@ -410,13 +410,34 @@ fn a_damaged_line_refuses_the_journal_and_changes_nothing() {
     let skipped = lines[1].replacen("\"version\":2", "\"version\":3", 1);
     let refused =
         r#"{"version":2,"session":"s1","command":"k9","base":1,"edits":[{"remove":{"id":99}}]}"#;
+    // JSON, but not as this core writes an edit: serde_json calls it a syntax error.
+    let shape = r#"{"version":3,"session":"s1","command":"k3","base":2,"edits":[["paint",1]]}"#;
+    let deep = format!(
+        r#"{{"version":3,"session":"s1","command":"k3","base":2,"edits":{}{}}}"#,
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
     let cases = [
         (
             "a line that isn't JSON, before the last",
             with(1, "{\"version\":2,"),
             2,
         ),
-        ("a line that isn't one, even the last", with(2, &unknown), 3),
+        (
+            "a field it doesn't know, on the last line",
+            with(2, &unknown),
+            3,
+        ),
+        (
+            "an edit of another shape, on the last line",
+            with(2, shape),
+            3,
+        ),
+        (
+            "JSON nested 100,000 deep, on the last line",
+            with(2, &deep),
+            3,
+        ),
         ("a line that skips a version", with(1, &skipped), 2),
         ("a line the document refuses", with(1, refused), 2),
     ];
