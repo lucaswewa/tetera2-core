@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tetera2_document::IDENTITY;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::handshake::HandshakeError;
+use tungstenite::protocol::WebSocketConfig;
+use tungstenite::{Message, WebSocket};
 
 /// How long the shell waits for the ready line, and the tests for any first line.
 pub const READY_WITHIN: Duration = Duration::from_secs(30);
@@ -299,4 +303,42 @@ pub fn add(key: &str) -> Value {
         "transform": IDENTITY,
         "material": {"color": [1, 0.5, 0], "opacity": 1},
     })
+}
+
+/// How long a test waits for a WebSocket's message before it fails.
+pub const READ_WITHIN: Duration = Duration::from_secs(10);
+
+/// A WebSocket on `path` of the server on `port`, with `headers` in the upgrade request: or the
+/// status it's refused with. It takes messages of up to 256 MiB.
+pub fn connect(
+    port: u16,
+    path: &str,
+    headers: &[(&'static str, &str)],
+) -> Result<WebSocket<TcpStream>, u16> {
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(READ_WITHIN)).unwrap();
+    let url = format!("ws://127.0.0.1:{port}{path}");
+    let mut upgrade = url.into_client_request().unwrap();
+    for (name, value) in headers {
+        upgrade.headers_mut().insert(*name, value.parse().unwrap());
+    }
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(256 << 20))
+        .max_frame_size(Some(256 << 20));
+    match tungstenite::client::client_with_config(upgrade, stream, Some(config)) {
+        Ok((socket, _)) => Ok(socket),
+        Err(HandshakeError::Failure(tungstenite::Error::Http(refused))) => {
+            Err(refused.status().as_u16())
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// How the server closes `socket`: its close frame's code, or none if the connection just ends.
+pub fn closed(socket: &mut WebSocket<TcpStream>) -> Option<u16> {
+    match socket.read() {
+        Ok(Message::Close(frame)) => frame.map(|frame| frame.code.into()),
+        Err(tungstenite::Error::Io(_) | tungstenite::Error::ConnectionClosed) => None,
+        other => panic!("{other:?}"),
+    }
 }

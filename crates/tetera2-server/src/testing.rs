@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use teta_wot::Principal;
 use teta_wot::http::axum::Router;
 use teta_wot::http::axum::body::Bytes;
-use teta_wot::http::axum::extract::State;
+use teta_wot::http::axum::extract::{DefaultBodyLimit, State};
 use teta_wot::http::axum::http::StatusCode;
 use teta_wot::http::axum::http::header::CONTENT_TYPE;
 use teta_wot::http::axum::response::{IntoResponse, Response};
@@ -38,7 +38,11 @@ pub fn routes(store: Arc<Store>, sessions: Sessions) -> Router {
     tracing::warn!("serving /testing/: a build with the feature `testing`, for the tests only");
     Router::new()
         .route("/testing/sessions", post(session))
-        .route("/testing/blobs", post(blob))
+        // As large as a test's blob: the data socket's sends one of 200 MB.
+        .route(
+            "/testing/blobs",
+            post(blob).layer(DefaultBodyLimit::disable()),
+        )
         .with_state(Testing {
             store,
             sessions,

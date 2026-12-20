@@ -14,12 +14,14 @@ testing = []
 
 [dependencies]
 clap.workspace = true
+# The data socket's two halves, so that it reads a client's frames while it sends.
+futures-util.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
 teta-wot.workspace = true
 tetera2-content.workspace = true
 tetera2-document.workspace = true
-# The subscription's messages.
+# The subscription's messages and the data socket's frames.
 tetera2-protocol.workspace = true
 tetera2-things.workspace = true
 # Its own features too, which teta-wot's would otherwise give it: the subscription's channels and
@@ -29,7 +31,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-# A client of the subscription's WebSocket.
+# A client of the subscription's WebSocket and the data socket's.
 tungstenite.workspace = true
 
 [lints]

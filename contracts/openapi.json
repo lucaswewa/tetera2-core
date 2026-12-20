@@ -924,6 +924,45 @@
           }
         }
       }
+    },
+    "/content/socket": {
+      "get": {
+        "summary": "Socket",
+        "description": "Fetch content by its handle: a WebSocket of tetera2-protocol's binary frames, on which a client sends requests and cancellations and is answered the highest priority first. The token goes in the upgrade request's `Authorization` header or, from a browser, in the first message, `{\"authorization\": \"Bearer …\"}`.",
+        "operationId": "socket_content_socket_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/content/": {
+      "get": {
+        "summary": "Thing Description",
+        "description": "The W3C Thing Description of `content`: its properties, actions and events, and how to use them.",
+        "operationId": "things_content_content__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThingDescription"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
