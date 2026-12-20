@@ -52,15 +52,19 @@ impl Recent {
         })
     }
 
-    /// Remembers `transaction`, which the writer has applied, and what it did; forgets the
-    /// oldest, past the bound.
+    /// Remembers `transaction`, which the writer has applied, and what it did, in place of
+    /// anything it remembered of its session and id; forgets the oldest, past the bound.
     pub(crate) fn remember(&mut self, transaction: Transaction, change: Arc<Change>) {
-        if self.order.len() == self.bound
+        let key = (transaction.session.clone(), transaction.command.clone());
+        if self.applied.contains_key(&key) {
+            // Only in a replay, of a journal written with a window larger than this one: there,
+            // an id can come again before this window would have forgotten it.
+            self.order.retain(|seen| *seen != key);
+        } else if self.order.len() == self.bound
             && let Some(oldest) = self.order.pop_front()
         {
             self.applied.remove(&oldest);
         }
-        let key = (transaction.session.clone(), transaction.command.clone());
         self.order.push_back(key.clone());
         self.applied.insert(key, (transaction, change));
     }
@@ -134,6 +138,29 @@ mod tests {
         assert_eq!(recent.find(&sent[0]), None, "the oldest is forgotten");
         assert!(matches!(recent.find(&sent[1]), Some(Seen::Same(_))));
         assert!(matches!(recent.find(&sent[2]), Some(Seen::Same(_))));
+        assert_eq!((recent.order.len(), recent.applied.len()), (2, 2));
+    }
+
+    #[test]
+    fn an_id_remembered_again_takes_the_first_ones_place() {
+        let mut recent = Recent::new(2);
+        let first = transaction("s1", "k1", "mesh");
+        let between = transaction("s1", "k2", "mesh");
+        let again = transaction("s1", "k1", "points");
+        recent.remember(first.clone(), change(&first, 1));
+        recent.remember(between.clone(), change(&between, 2));
+        recent.remember(again.clone(), change(&again, 3));
+        assert_eq!(
+            recent.find(&first),
+            Some(Seen::Other(Version::new(3).unwrap()))
+        );
+        assert!(matches!(recent.find(&again), Some(Seen::Same(_))));
+
+        // Now the newest, it outlasts the one between.
+        let last = transaction("s1", "k3", "mesh");
+        recent.remember(last.clone(), change(&last, 4));
+        assert_eq!(recent.find(&between), None);
+        assert!(matches!(recent.find(&again), Some(Seen::Same(_))));
         assert_eq!((recent.order.len(), recent.applied.len()), (2, 2));
     }
 }

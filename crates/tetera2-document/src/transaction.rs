@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Change, Data, EntityId, Material, Operation, QUEUE, Transform, Version};
 
 /// A command's edits, which the writer applies in order, all or none.
@@ -17,14 +19,19 @@ pub struct Transaction {
     /// The command's id, which its change carries: the session's idempotency key for it.
     pub command: String,
     /// The version the command was based on: the latest the session had seen when it sent it.
-    /// The writer keeps it with the command, for C3.3 to refuse a stale one.
+    /// The writer keeps it with the command, in its window and its journal, for C3.3 to refuse a
+    /// stale one.
     pub base: Version,
     /// What to do, in order. Each edit finds the entities as the edits before it left them.
     pub edits: Vec<Edit>,
 }
 
 /// An edit of one entity: one of the protocol's operations, as a command asks for it.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// The journal writes it in JSON, named in snake case: `{"add": {"kind": …}}`,
+/// `{"remove": {"id": 3}}`, and so on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     /// Add an entity. The document gives it its id: one more than the last it gave, so that an
     /// id is never given twice.
@@ -147,6 +154,14 @@ pub enum Refusal {
     /// The writer's queue is full ([`QUEUE`]): the transaction wasn't sent, so it can be sent
     /// again as it is.
     Busy,
+    /// The journal couldn't be written, so the writer applies nothing more: what's on disk after
+    /// a failed write isn't known. The transaction it failed on may still be replayed, if its
+    /// line reached the disk whole, when the document is opened again. Sent again then, with
+    /// its id, it's answered either way.
+    Journal {
+        /// Why the journal couldn't be written.
+        reason: String,
+    },
     /// The writer has stopped, with the runtime it ran on.
     Stopped,
 }
@@ -175,6 +190,10 @@ impl fmt::Display for Refusal {
             Refusal::Busy => write!(
                 f,
                 "the document's writer has {QUEUE} transactions waiting, and takes no more now"
+            ),
+            Refusal::Journal { reason } => write!(
+                f,
+                "the document takes no more commands, as its journal couldn't be written: {reason}"
             ),
             Refusal::Stopped => write!(f, "the document's writer has stopped"),
         }

@@ -1,11 +1,13 @@
 //! The writer: one task, which applies transactions in the order they come, and the handle to it.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Snapshot;
+use crate::journal::{Journal, JournalError, Replay};
 use crate::recent::{Recent, Seen, WINDOW};
 use crate::transaction::{Applied, Refusal, Transaction};
 
@@ -31,15 +33,53 @@ struct Request {
 }
 
 impl Document {
-    /// A new document, empty at version 0, and its writer, a task on the current Tokio runtime.
+    /// A new document, empty at version 0, kept in memory alone, and its writer, a task on the
+    /// current Tokio runtime. Nothing of it is kept once it stops.
     ///
     /// # Panics
     ///
     /// Outside a Tokio runtime, as `tokio::spawn` does.
     pub fn start() -> Document {
+        Document::spawn(Snapshot::empty(), Recent::new(WINDOW), None)
+    }
+
+    /// The document kept in the journal at `path`, made if it isn't there, and its writer, a
+    /// task on the current Tokio runtime.
+    ///
+    /// - **The journal is replayed first,** on the calling thread, before this returns: each
+    ///   line applied in order, to make the version it says, and remembered in the window
+    ///   ([`WINDOW`]). So a command sent again after a restart is still answered as it was.
+    /// - **A torn last line,** which a stop mid-write leaves, is reported ([`Replay::torn`]) and
+    ///   cut off: its command was never acknowledged. Any other bad line refuses the whole
+    ///   journal ([`JournalError::Damaged`]).
+    /// - **Then each transaction applied is on disk before it's answered:** its line written and
+    ///   flushed, then its snapshot published, then the answer sent. If the journal can't be
+    ///   written, the writer applies nothing more ([`Refusal::Journal`]).
+    /// - **The journal is this process's alone** while the document is open: another may read
+    ///   it, but not open it to write.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as `tokio::spawn` does.
+    pub fn open(path: &Path) -> Result<(Document, Replay), JournalError> {
+        let (journal, replayed) = Journal::open(path)?;
+        let document = Document::spawn(replayed.snapshot, replayed.recent, Some(journal));
+        Ok((document, replayed.report))
+    }
+
+    /// The document at `snapshot`, with the window `recent`, and its writer, which keeps what it
+    /// applies in `journal`, if there is one.
+    fn spawn(snapshot: Snapshot, recent: Recent, journal: Option<Journal>) -> Document {
         let (requests, queued) = mpsc::channel(QUEUE);
-        let (publish, published) = watch::channel(Arc::new(Snapshot::empty()));
-        tokio::spawn(write(queued, publish));
+        let latest = Arc::new(snapshot);
+        let (publish, published) = watch::channel(Arc::clone(&latest));
+        let writer = Writer {
+            latest,
+            recent,
+            journal,
+            publish,
+        };
+        tokio::spawn(write(queued, writer));
         Document {
             requests,
             published,
@@ -54,7 +94,8 @@ impl Document {
     /// Applies `transaction` after those sent before it: its change, or why it was refused.
     ///
     /// - **When it answers,** the snapshot it made is published: [`Document::snapshot`] gives it,
-    ///   or a later one.
+    ///   or a later one. A document with a journal has written its line to disk before that
+    ///   ([`Document::open`]).
     /// - **Once it's sent,** a transaction is applied, even if its caller stops waiting for the
     ///   answer. It's sent once there's room in the queue ([`QUEUE`]).
     /// - **Sent again,** while the writer remembers it ([`WINDOW`]), it's answered as it was the
@@ -95,43 +136,139 @@ impl Request {
     }
 }
 
-/// The writer: applies each transaction to the latest snapshot, publishes the snapshot it makes,
-/// then answers. It's the only code that makes a version.
-///
-/// It remembers the commands it applied last, by session and id ([`WINDOW`]): one sent again is
-/// answered as it was the first time, and makes no version; an id sent again with other edits is
-/// refused. As it's the only code that applies a transaction, a command sent twice at once is
-/// still applied once: the second waits in the queue behind the first.
-async fn write(mut queued: mpsc::Receiver<Request>, publish: watch::Sender<Arc<Snapshot>>) {
-    let mut latest = Arc::clone(&publish.borrow());
-    let mut recent = Recent::new(WINDOW);
+/// The writer: answers each transaction in the order they come. It's the only code that makes a
+/// version.
+async fn write(mut queued: mpsc::Receiver<Request>, mut writer: Writer) {
     while let Some(Request {
         transaction,
         answer,
     }) = queued.recv().await
     {
-        let answered = match recent.find(&transaction) {
-            Some(Seen::Same(change)) => Ok(Applied {
-                change,
-                repeat: true,
-            }),
-            Some(Seen::Other(version)) => Err(Refusal::Reused { version }),
-            None => match latest.after(&transaction) {
-                Ok((snapshot, change)) => {
-                    latest = Arc::new(snapshot);
-                    // Before the answer, so that whoever it answers can read the version.
-                    publish.send_replace(Arc::clone(&latest));
-                    let change = Arc::new(change);
-                    recent.remember(transaction, Arc::clone(&change));
-                    Ok(Applied {
-                        change,
-                        repeat: false,
-                    })
-                }
-                Err(refusal) => Err(refusal),
-            },
-        };
+        let answered = writer.answer(transaction).await;
         // Its caller may have stopped waiting: what it sent stands all the same.
         let _ = answer.send(answered);
+    }
+}
+
+/// What the writer keeps between transactions.
+struct Writer {
+    latest: Arc<Snapshot>,
+    recent: Recent,
+    /// Where it keeps each transaction it applies: none for a document in memory alone.
+    journal: Option<Journal>,
+    publish: watch::Sender<Arc<Snapshot>>,
+}
+
+impl Writer {
+    /// Applies `transaction` to the latest snapshot: on disk, then published, then answered.
+    ///
+    /// It remembers the commands it applied last, by session and id ([`WINDOW`]): one sent
+    /// again is answered as it was the first time, and makes no version; an id sent again with
+    /// other edits is refused. As it's the only code that applies a transaction, a command sent
+    /// twice at once is still applied once: the second waits in the queue behind the first.
+    async fn answer(&mut self, transaction: Transaction) -> Result<Applied, Refusal> {
+        match self.recent.find(&transaction) {
+            Some(Seen::Same(change)) => {
+                return Ok(Applied {
+                    change,
+                    repeat: true,
+                });
+            }
+            Some(Seen::Other(version)) => return Err(Refusal::Reused { version }),
+            None => {}
+        }
+        let (snapshot, change) = self.latest.after(&transaction)?;
+        // On disk before it's published or answered: an acknowledged version is replayed after
+        // any stop, and no reader sees a version that might not be.
+        if let Some(journal) = &mut self.journal {
+            journal.append(&transaction, snapshot.version()).await?;
+        }
+        self.latest = Arc::new(snapshot);
+        // Before the answer, so that whoever it answers can read the version.
+        self.publish.send_replace(Arc::clone(&self.latest));
+        let change = Arc::new(change);
+        self.recent.remember(transaction, Arc::clone(&change));
+        Ok(Applied {
+            change,
+            repeat: false,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::{Data, Edit, IDENTITY, Material, Version};
+
+    /// A folder of the test's own, removed at its end.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(test: &str) -> Folder {
+            let folder = std::env::temp_dir().join(format!(
+                "tetera2-document-test-{test}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            Folder(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn added(command: &str) -> Transaction {
+        Transaction {
+            session: "s1".into(),
+            command: command.into(),
+            base: Version::new(0).unwrap(),
+            edits: vec![Edit::Add {
+                kind: "mesh".into(),
+                transform: IDENTITY,
+                material: Material {
+                    color: [0.5; 3],
+                    opacity: 1.0,
+                },
+                data: Data::new(),
+            }],
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journal_that_cant_be_written_stops_the_writer_and_publishes_nothing() {
+        let folder = Folder::new("unwritable");
+        let path = folder.0.join("journal.jsonl");
+        std::fs::write(&path, b"").unwrap();
+        // Opened to read alone, the file refuses each write.
+        let file = File::open(&path).unwrap();
+        // A command applied before, as a replay leaves it: its line is on disk.
+        let before = added("k1");
+        let (snapshot, change) = Snapshot::empty().after(&before).unwrap();
+        let mut recent = Recent::new(WINDOW);
+        recent.remember(before.clone(), Arc::new(change));
+        let journal = Journal::new(file, &path);
+        let document = Document::spawn(snapshot, recent, Some(journal));
+
+        let refused = document.apply(added("k2")).await.unwrap_err();
+        let Refusal::Journal { reason } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert!(reason.contains("journal.jsonl"), "{reason}");
+        assert_eq!(document.snapshot().version().get(), 1, "nothing published");
+
+        // Nothing more is applied, but what was is still answered.
+        let next = document.apply(added("k3")).await;
+        assert!(matches!(next, Err(Refusal::Journal { .. })), "{next:?}");
+        let again = document.apply(before).await.unwrap();
+        assert!(again.repeat);
+        assert_eq!(again.version().get(), 1);
+        assert_eq!(std::fs::read(&path).unwrap(), b"", "nothing written");
     }
 }

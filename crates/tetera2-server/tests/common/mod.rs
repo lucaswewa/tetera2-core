@@ -9,6 +9,9 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
+use tetera2_document::IDENTITY;
+
 /// How long the shell waits for the ready line, and the tests for any first line.
 pub const READY_WITHIN: Duration = Duration::from_secs(30);
 
@@ -258,4 +261,42 @@ fn dechunked(mut body: &[u8]) -> Vec<u8> {
 /// `GET path` on `127.0.0.1:port`, over HTTP/1.1: the response's status line.
 pub fn get(port: u16, path: &str) -> String {
     request(port, "GET", path, &[]).status
+}
+
+/// How long a command's invocation may take to end.
+pub const ENDED_WITHIN: Duration = Duration::from_secs(10);
+
+/// Sends the `document` Thing's command `name` with `input` and `headers`, and waits for its
+/// invocation to end.
+pub fn command(port: u16, headers: &[(&str, &str)], name: &str, input: &Value) -> Value {
+    let mut sent = headers.to_vec();
+    sent.push(("Content-Type", "application/json"));
+    let body = serde_json::to_vec(input).unwrap();
+    let posted = send(port, "POST", &format!("/document/{name}"), &sent, &body);
+    assert_eq!(posted.status, "HTTP/1.1 201 Created", "{posted:?}");
+    let invocation: Value = serde_json::from_str(&posted.body).unwrap();
+    let path = format!("/action_invocations/{}", invocation["id"].as_str().unwrap());
+    let deadline = Instant::now() + ENDED_WITHIN;
+    loop {
+        let answer = request(port, "GET", &path, headers);
+        let invocation: Value =
+            serde_json::from_str(&answer.body).unwrap_or_else(|e| panic!("{e}: {answer:?}"));
+        match invocation["status"].as_str() {
+            Some("pending" | "running") if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            _ => return invocation,
+        }
+    }
+}
+
+/// `add_entity`'s input, for the command `key`.
+pub fn add(key: &str) -> Value {
+    json!({
+        "key": key,
+        "base": 0,
+        "kind": "marker",
+        "transform": IDENTITY,
+        "material": {"color": [1, 0.5, 0], "opacity": 1},
+    })
 }

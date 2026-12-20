@@ -23,7 +23,7 @@ Layered: each depends only on those below it, and the server is the only binary.
 ```
 crates/tetera2-server/   the server binary
 crates/tetera2-things/   the teta-wot Things: system, and document, whose actions are the commands
-crates/tetera2-document/ the document: entities, transactions, snapshots and their one writer
+crates/tetera2-document/ the document: entities, transactions, snapshots, their one writer and its journal
 crates/tetera2-content/  the content store: blobs by their BLAKE3 handles, and who may read them
 contracts/               the control plane's contract, as the server writes it
 xtask/                   the gate, local CI and releases
@@ -56,7 +56,7 @@ Windows 11 on x86_64 only (CLAUDE.md).
 | `cargo run -p tetera2-server -- --managed` | the server as the desktop app's sidecar (tetera2's [ADR-0004](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0004-the-desktop-shell-and-the-core-sidecar.md)): on 127.0.0.1, on a port of its choosing, with a JSON ready line on stdout and a fresh token in `%LOCALAPPDATA%\tetera2\tokens\`, which every interaction needs as a bearer token. Closing its stdin (Ctrl+Z, then Enter) stops it |
 | `cargo run -p tetera2-server -- --listen 127.0.0.1:5000` | the server on an address of its own, until Ctrl-C. It asks for no token yet. It answers requests that name loopback or the address; `--allow-host lab-pc.local`, once for each, adds the names clients use on a network |
 | `--web-root <folder>`, with either | that folder's files at `/`, such as tetera2's browser build (`web\dist\browser`), for what the Things don't answer |
-| `--data-root <folder>`, with either | where the core keeps its data: its content store, in `content\`. By default, `%LOCALAPPDATA%\tetera2\data\` |
+| `--data-root <folder>`, with either | where the core keeps its data: its content store, in `content\`, and the document's journal, `journal.jsonl`, replayed at start-up. By default, `%LOCALAPPDATA%\tetera2\data\` |
 | `cargo run -p tetera2-server --features testing -- --managed` | the server with its test routes, which put content and start sessions ([`src/testing.rs`](crates/tetera2-server/src/testing.rs)). A release is built without them |
 | `cargo run -p tetera2-document --example transactions` | C2.2's test program: a hundred transactions from four tasks at once, the versions they made, and the entities at the last |
 | `curl.exe -X POST http://127.0.0.1:5000/document/add_entity -H "Content-Type: application/json" --data-binary "@add.json"` | a command, to a server on `--listen 127.0.0.1:5000`: it answers `201` with the invocation, whose `href` gives its status, and with `/output` the acknowledgement, such as `{"version": 1, "id": 1}`. Each command's input, with its `key` and `base`, is in its Thing Description, `/document/` |
@@ -81,4 +81,6 @@ Milestone 2, a mesh on screen:
 - **C2.2:** the document, `tetera2-document`. One writer task applies transactions, all or none, each making the next version and a change in the protocol's operations. Readers share each version's snapshot, which never changes.
 - **C2.3:** clients change the document with commands, the `document` Thing's actions: `add_entity`, `remove_entity`, `set_transform` and `set_material`. Each is applied once, however often it's sent with its key, and acknowledged with the version it made. Past the writer's queue, a command is refused with `Busy`, unsent.
 
-Next in the plan: the journal and replay (C2.4).
+- **C2.4:** the document's journal. Each command is on disk before it's acknowledged, and the journal is replayed at start-up, so a core that was killed starts again as it was: the same version, entities and digest, and each command's acknowledgement.
+
+Next in the plan: the subscription (C2.5).

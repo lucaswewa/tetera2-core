@@ -2,15 +2,18 @@
 //! it that copies every entity for each version, the simplest code that could be right.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use proptest::collection::{btree_map, vec};
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 
 use crate::{
-    Change, Data, Edit, Entity, EntityId, Handle, Material, Operation, Refusal, Snapshot,
-    Transaction, Transform, Version,
+    Applied, Change, Data, Document, Edit, Entity, EntityId, Handle, Material, Operation, Refusal,
+    Replay, Snapshot, Transaction, Transform, Version,
 };
 
 /// The document as the model has it.
@@ -381,6 +384,92 @@ proptest! {
                     !touched.contains(&entity.id),
                     "entity {}", entity.id
                 );
+            }
+        }
+    }
+}
+
+/// A folder of its own for each case that writes a journal, removed at its end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        static CASES: AtomicU64 = AtomicU64::new(0);
+        let case = CASES.fetch_add(1, Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!(
+            "tetera2-document-properties-{}-{case}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        Folder(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A runtime for one run of a document. Dropping it stops the writer and closes the journal.
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+}
+
+/// Whether a command, sent again, is answered from the writer's window, as the window was: one
+/// applied, or one whose id the window had. Other refusals are tried again.
+fn remembered(answer: &Result<Applied, Refusal>) -> bool {
+    matches!(answer, Ok(_) | Err(Refusal::Reused { .. }))
+}
+
+proptest! {
+    // Each case flushes a line to disk for each transaction applied.
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Replayed from its journal, the document is the one that wrote it: the same snapshot, and
+    /// digest, and the same answer to each command sent again. A plan's ids repeat, so the
+    /// window has repeats and reused ids to remember.
+    #[test]
+    fn a_journal_replays_to_the_document_that_wrote_it(plans in plans()) {
+        let folder = Folder::new();
+        let path = folder.0.join("journal.jsonl");
+        let transactions: Vec<Transaction> =
+            run(&plans).into_iter().map(|step| step.transaction).collect();
+        let (answers, kept) = runtime().block_on(async {
+            let (document, _) = Document::open(&path).unwrap();
+            let mut answers = vec![];
+            for transaction in &transactions {
+                answers.push(document.apply(transaction.clone()).await);
+            }
+            (answers, document.snapshot())
+        });
+        let applied = answers.iter().filter(|a| matches!(a, Ok(a) if !a.repeat)).count();
+
+        let (replay, snapshot, again) = runtime().block_on(async {
+            let (document, replay) = Document::open(&path).unwrap();
+            let snapshot = document.snapshot();
+            let mut again = vec![];
+            for (transaction, answer) in transactions.iter().zip(&answers) {
+                if remembered(answer) {
+                    again.push(document.apply(transaction.clone()).await);
+                }
+            }
+            (replay, snapshot, again)
+        });
+        prop_assert_eq!(replay, Replay { commands: applied as u64, torn: None });
+        prop_assert_eq!(&*snapshot, &*kept);
+        prop_assert_eq!(snapshot.digest(), kept.digest());
+        let first = answers.iter().filter(|answer| remembered(answer));
+        for (first, again) in first.zip(&again) {
+            match first {
+                Ok(applied) => {
+                    let change = Arc::clone(&applied.change);
+                    prop_assert_eq!(again, &Ok(Applied { change, repeat: true }));
+                }
+                refused => prop_assert_eq!(again, refused),
             }
         }
     }

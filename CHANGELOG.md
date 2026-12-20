@@ -17,7 +17,7 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - A path that isn't 64 lowercase hex digits gets `400`.
   - No document refers to content yet, so no session may read any.
 - **Sessions:** each bearer token is a session of its own. Managed, there is one, the desktop app's. With `--listen`, its clients are one anonymous session.
-- **`--data-root <folder>`,** with either mode: where the core keeps its data. By default, `%LOCALAPPDATA%\tetera2\data\`.
+- **`--data-root <folder>`,** with either mode: where the core keeps its data, its content store and the document's journal. By default, `%LOCALAPPDATA%\tetera2\data\`.
 - **The feature `testing`,** for the server's tests: routes that put content and start sessions. A release is built without it. `cargo xtask gate` runs the tests with it, and clippy both with it and without.
 - **The document,** `tetera2-document`: entities as tetera2-protocol has them, each with an id that the document gives it, from 1 and never twice; a kind; a transform in `f64`; a material; and its data's handles. Clients change it with commands, below.
   - **A transaction** is a command's edits, applied in order, all or none. Each one applied makes the next version, and a change in the protocol's operations.
@@ -31,7 +31,15 @@ All notable changes to `tetera2-core` are recorded here, in the format of [Keep 
   - **The writer's queue holds 256 transactions.** Past it, a command isn't sent, and its invocation ends with the error `Busy`. It changed nothing, so it can be sent again with its key.
   - **A refused command changes nothing,** and its invocation ends with the document's reason, such as an entity the document hasn't.
   - **A command is its session's:** managed, the desktop app's; with `--listen`, every client's is one session, `anonymous`.
+  - **Its numbers are read as they were written,** to the last bit: serde_json's `float_roundtrip`. Without it, one number in ten between −1000 and 1000 was read a bit off.
   - **The contracts** have the `document` Thing's Description, and its four commands' routes in the OpenAPI document.
+- **The journal,** `journal.jsonl` in the data root ([ADR-0002](https://github.com/lucaswewa/tetera2/blob/main/docs/adr/0002-the-control-and-data-planes.md): a command is journaled).
+  - **Each command the document applies is one JSON line:** the version it made, its session, its key, the version it was based on, and its edits.
+  - **The line is on disk before the command is acknowledged:** written and flushed, then the version published, then the acknowledgement sent. A command takes about 0.9 ms with it here, most of it the flush.
+  - **It's replayed at start-up,** before the server listens: the document, version by version, and the writer's window of commands, so that a command sent again after a restart is answered as it was. The server logs what it replayed: the commands, the version, the entities and the snapshot's digest.
+  - **A torn last line,** which a stop mid-write leaves, is logged and cut off: its command was never acknowledged. Any other damaged line stops the start, with exit code 1, and the journal is left as it is.
+  - **A journal is one core's at a time:** a second core on the same data root stops at start, with exit code 1.
+  - **If it can't be written,** the core takes no more commands until it's started again: each ends with the error `InvocationError` and the reason.
 
 ## [0.1.0] - 2026-12-19
 
